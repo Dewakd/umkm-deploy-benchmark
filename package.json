@@ -8,6 +8,8 @@
     "node": ">=22.9"
   },
   "scripts": {
+    "start": "node --env-file-if-exists=.env backend/src/server.js",
+    "dev": "node --env-file-if-exists=.env --watch backend/src/server.js",
     "db:init": "node --env-file-if-exists=.env database/seed.js --init",
     "db:reset": "node --env-file-if-exists=.env database/seed.js",
     "db:verify": "node --env-file-if-exists=.env database/verify.js",

@@ -51,4 +51,23 @@ Manifest ID untuk k6 ditulis ke `data/manifest/baseline.json`.
 Jumlah cart checkout dari kandidat RPS: `npm run db:reset -- --rps 80 --duration 180`
 (N = ⌈R × durasi × 0,50 × 1,5⌉). Stok tiap produk = permintaan seluruh cart checkout × 2 + 100.
 
+## Menjalankan backend
+
+```bash
+npm start              # satu worker (VM-S / Cloud Run)
+WORKERS=2 npm start    # dua worker (VM-M); VM-L memakai WORKERS=4
+```
+
+### Endpoint Read (Tabel 3.3)
+
+| Method | Endpoint |
+|---|---|
+| GET | `/products?limit=&offset=` |
+| GET | `/products/search?q=` |
+| GET | `/products/:id` |
+| GET | `/orders/:id` |
+| GET | `/carts/:id` |
+
+Health check: `GET /health`, `GET /health/db`. Header opsional `X-Run-Id` dicatat di setiap baris log.
+
 Langkah selanjutnya ditambahkan bertahap.
