@@ -118,4 +118,17 @@ Skenario:
 
 Pengujian ini terpisah dari kalibrasi dan pengujian performa, dan mengubah data sehingga database harus di-reset setelahnya.
 
+## Docker image
+
+Satu image dipakai untuk seluruh deployment (VM-S/M/L dan Cloud Run). Jumlah worker diatur lewat env `WORKERS` saat container dijalankan.
+
+```bash
+docker compose --profile app up -d --build    # build image + jalankan backend di container
+docker compose --profile app ps
+docker compose logs -f app                     # lihat log JSON
+docker compose --profile app down              # matikan
+```
+
+Uji di container memakai perintah yang sama (`npm run test:smoke`, `npm run test:concurrency`) dengan backend di port 8080.
+
 Langkah selanjutnya ditambahkan bertahap.

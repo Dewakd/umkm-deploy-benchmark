@@ -15,5 +15,22 @@ services:
       timeout: 3s
       retries: 20
 
+  app:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/toko
+      WORKERS: "1"
+      DB_POOL_MAX: "5"
+      DB_CONNECT_TIMEOUT_MS: "10000"
+      LOG_REQUESTS: "1"
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:
