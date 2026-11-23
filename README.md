@@ -100,4 +100,20 @@ npm run db:verify-run     # integritas transaksi, harus "ok": true
 npm run db:reset
 ```
 
+## Uji konkurensi Conditional Stock Update (Subbab 3.4.4)
+
+```bash
+npm run db:reset
+npm start                    # terminal lain
+npm run test:concurrency     # 9 pemeriksaan, semua harus PASS
+npm run db:reset
+```
+
+Skenario:
+1. 20 checkout bersamaan, stok hanya 5 → tepat 5 berhasil, stok akhir 0.
+2. Permintaan 3 unit, stok 2 → ditolak, stok tidak berubah.
+3. 8 checkout bersamaan dengan dua produk (stok A=10, B=3) → tepat 3 berhasil, A=7, B=0.
+
+Pengujian ini terpisah dari kalibrasi dan pengujian performa, dan mengubah data sehingga database harus di-reset setelahnya.
+
 Langkah selanjutnya ditambahkan bertahap.
