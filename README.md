@@ -30,4 +30,25 @@ docker compose exec -T db psql -U postgres -d toko -v ON_ERROR_STOP=1 < database
 docker compose exec db psql -U postgres -d toko -c '\dt'
 ```
 
+## Dataset baseline (Subbab 3.4.4)
+
+```bash
+npm run db:init      # buat skema (bila belum) + isi dataset baseline
+npm run db:verify    # periksa baseline, harus "ok": true
+npm run db:reset     # kembalikan ke baseline yang identik (fixed seed)
+```
+
+Manifest ID untuk k6 ditulis ke `data/manifest/baseline.json`.
+
+| Kelompok | Default | Dipakai oleh |
+|---|---|---|
+| Produk / SKU | 1.000 | semua endpoint |
+| Pesanan historis | 2.000 | `GET /orders/:id` |
+| Cart baca | 500 | `GET /carts/:id` |
+| Cart mixed | 500 | `POST/PATCH /carts/...` |
+| Cart checkout (transaction-ready) | 5.000 | `POST /checkout`, satu cart sekali pakai |
+
+Jumlah cart checkout dari kandidat RPS: `npm run db:reset -- --rps 80 --duration 180`
+(N = ⌈R × durasi × 0,50 × 1,5⌉). Stok tiap produk = permintaan seluruh cart checkout × 2 + 100.
+
 Langkah selanjutnya ditambahkan bertahap.
