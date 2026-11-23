@@ -15,4 +15,12 @@ npm install
 cp .env.example .env
 ```
 
+## Database lokal (PostgreSQL 18)
+
+```bash
+docker compose up -d db     # nyalakan
+docker compose ps           # status harus "healthy"
+docker compose down         # matikan
+```
+
 Langkah selanjutnya ditambahkan bertahap.
