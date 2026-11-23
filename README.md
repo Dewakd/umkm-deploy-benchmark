@@ -131,4 +131,30 @@ docker compose --profile app down              # matikan
 
 Uji di container memakai perintah yang sama (`npm run test:smoke`, `npm run test:concurrency`) dengan backend di port 8080.
 
+## Load test Grafana k6 (Subbab 3.3.4, 3.4.2, 3.4.3)
+
+Open-model arrival rate: satu iterasi = satu request. RPS pecahan didukung (`rate = RPS × 100`, `timeUnit = 100s`).
+
+```bash
+npm run db:reset
+k6 run -e WORKLOAD=heavy -e RPS=20 -e DURATION=1m -e RUN_ID=COBA-1 loadtest/main.js
+npm run db:verify-run
+npm run db:reset
+```
+
+| Variabel | Default | Keterangan |
+|---|---|---|
+| `BASE_URL` | `http://localhost:8080` | Alamat backend yang diuji |
+| `WORKLOAD` | `heavy` | `light`, `medium`, `heavy` (Tabel 3.4) |
+| `RPS` | `10` | Target request rate |
+| `DURATION` | `3m` | Durasi pengamatan |
+| `RUN_ID` | `LOCAL` | Dikirim sebagai header `X-Run-Id` |
+| `SEED` | `20261123` | Seed urutan endpoint dan identifier |
+| `PRE_VUS` / `MAX_VUS` | `50` / `500` | Kapasitas eksekusi k6 |
+| `TIMEOUT` | `10s` | HTTP timeout per request |
+| `MANIFEST` | `../data/manifest/baseline.json` | Daftar ID hasil seed |
+| `SUMMARY_FILE` | kosong | Simpan ringkasan run ke file JSON |
+
+Distribusi endpoint (Tabel 3.5) diterapkan per blok 200 request yang urutannya diacak dengan seed, sehingga proporsi setiap endpoint tepat dan urutannya sama di semua deployment. Setiap cart checkout dipakai sekali, sehingga database harus di-reset sebelum setiap run.
+
 Langkah selanjutnya ditambahkan bertahap.
