@@ -170,4 +170,33 @@ k6 run -e WORKLOAD=heavy -e PATTERN=spike -e RPS=20 -e DURATION=10m loadtest/mai
 
 Distribusi endpoint (Tabel 3.5) diterapkan per blok 200 request yang urutannya diacak dengan seed, sehingga proporsi setiap endpoint tepat dan urutannya sama di semua deployment. Setiap cart checkout dipakai sekali, sehingga database harus di-reset sebelum setiap run.
 
+## Mock server: readiness check dan pilot generator check (Subbab 3.3.4)
+
+Mock server memberi respons terkontrol tanpa database, untuk memeriksa kesiapan load generator, bukan performa backend.
+
+| Variabel | Default | Keterangan |
+|---|---|---|
+| `MOCK_PORT` | `8090` | Port mock server |
+| `MOCK_WORKERS` | `1` | Jumlah proses |
+| `MOCK_DELAY_MS` | `0` | Penundaan buatan per request |
+| `MOCK_DELAY_JITTER_MS` | `0` | Tambahan penundaan acak 0..n ms |
+
+Readiness check (10 RPS, sebelum kalibrasi):
+
+```bash
+MOCK_WORKERS=2 npm run mock                       # terminal 1
+k6 run -e BASE_URL=http://localhost:8090 -e RPS=10 -e DURATION=3m -e RUN_ID=READINESS loadtest/main.js
+```
+
+Pilot generator check (distribusi Heavy, pola spike sampai 2 × RPS Heavy, dengan penundaan buatan):
+
+```bash
+MOCK_WORKERS=2 MOCK_DELAY_MS=200 MOCK_DELAY_JITTER_MS=100 npm run mock
+k6 run -e BASE_URL=http://localhost:8090 -e WORKLOAD=heavy -e PATTERN=spike -e RPS=<RPS_HEAVY> -e DURATION=10m -e PRE_VUS=<n> -e MAX_VUS=<n> -e RUN_ID=PILOT loadtest/main.js
+```
+
+Generator dinyatakan siap bila target beban tercapai, `dropped_iterations` = 0, `vus_max` di bawah `MAX_VUS`, serta CPU dan memori generator tidak jenuh. Bila ada `dropped_iterations`, naikkan `PRE_VUS`/`MAX_VUS` lalu ulangi.
+
+Keberhasilan request dihitung dari status HTTP 200–299 (`http.expectedStatuses`).
+
 Langkah selanjutnya ditambahkan bertahap.

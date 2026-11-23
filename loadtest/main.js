@@ -14,6 +14,8 @@ const MAX_VUS = Number(__ENV.MAX_VUS || 500);
 const TIMEOUT = __ENV.TIMEOUT || '10s';
 const SUMMARY_FILE = __ENV.SUMMARY_FILE || '';
 
+http.setResponseCallback(http.expectedStatuses({ min: 200, max: 299 }));
+
 const manifest = JSON.parse(open(__ENV.MANIFEST || '../data/manifest/baseline.json'));
 const TEMPLATE = blockTemplate(WORKLOAD);
 const CHECKOUT_PER_BLOCK = TEMPLATE.filter((e) => e === 'checkout').length;
