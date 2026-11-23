@@ -75,7 +75,7 @@ WORKERS=2 npm start    # dua worker (VM-M); VM-L memakai WORKERS=4
 | POST | `/carts/:id/items` | `{"product_id": 1, "quantity": 1}` |
 | PATCH | `/carts/:id/items/:itemId` | `{"quantity": 2}` |
 
-Hanya cart berstatus `active` yang dapat diubah; `quantity` 1–10.
+Hanya cart berstatus `active` yang dapat diubah; `quantity` 1–10. Kedua endpoint berjalan dalam satu transaksi dengan baris cart dikunci (`FOR UPDATE`) sehingga perubahan bersamaan pada cart yang sama diproses bergiliran.
 
 ### Endpoint Transactional (Tabel 3.3, Gambar 3.4)
 
@@ -105,7 +105,7 @@ npm run db:reset
 ```bash
 npm run db:reset
 npm start                    # terminal lain
-npm run test:concurrency     # 9 pemeriksaan, semua harus PASS
+npm run test:concurrency     # 14 pemeriksaan, semua harus PASS
 npm run db:reset
 ```
 
@@ -113,6 +113,8 @@ Skenario:
 1. 20 checkout bersamaan, stok hanya 5 → tepat 5 berhasil, stok akhir 0.
 2. Permintaan 3 unit, stok 2 → ditolak, stok tidak berubah.
 3. 8 checkout bersamaan dengan dua produk (stok A=10, B=3) → tepat 3 berhasil, A=7, B=0.
+4. Cart yang sama di-checkout 10x bersamaan → tepat 1 berhasil, stok berkurang sekali.
+5. 10 tambah item produk yang sama ke satu cart bersamaan → tetap satu baris dengan jumlah 10.
 
 Pengujian ini terpisah dari kalibrasi dan pengujian performa, dan mengubah data sehingga database harus di-reset setelahnya.
 

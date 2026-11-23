@@ -23,6 +23,27 @@ async function readJson(c) {
   }
 }
 
+async function inTransaction(fn) {
+  const client = await pool.connect();
+  let broken = false;
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query(result.status >= 400 ? 'ROLLBACK' : 'COMMIT');
+    return result;
+  } catch (err) {
+    if (!err.code) broken = true;
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      broken = true;
+    }
+    throw err;
+  } finally {
+    client.release(broken);
+  }
+}
+
 export function createApp() {
   const app = new Hono();
 
@@ -133,30 +154,33 @@ export function createApp() {
     const qty = intParam(body?.quantity);
     if (!cartId || !productId || !qty || qty > MAX_QTY) return c.json({ error: 'invalid_input' }, 400);
 
-    const cart = await pool.query('SELECT status FROM carts WHERE cart_id = $1', [cartId]);
-    if (cart.rowCount === 0) return c.json({ error: 'cart_not_found' }, 404);
-    if (cart.rows[0].status !== 'active') return c.json({ error: 'cart_not_active' }, 409);
-    const prod = await pool.query('SELECT is_active FROM products WHERE product_id = $1', [productId]);
-    if (prod.rowCount === 0 || !prod.rows[0].is_active) return c.json({ error: 'product_not_available' }, 422);
+    const r = await inTransaction(async (client) => {
+      const cart = await client.query('SELECT status FROM carts WHERE cart_id = $1 FOR UPDATE', [cartId]);
+      if (cart.rowCount === 0) return { status: 404, body: { error: 'cart_not_found' } };
+      if (cart.rows[0].status !== 'active') return { status: 409, body: { error: 'cart_not_active' } };
+      const prod = await client.query('SELECT is_active FROM products WHERE product_id = $1', [productId]);
+      if (prod.rowCount === 0 || !prod.rows[0].is_active) return { status: 422, body: { error: 'product_not_available' } };
 
-    const upd = await pool.query(
-      `UPDATE cart_items SET quantity = quantity + $3, updated_at = now()
-        WHERE cart_item_id = (SELECT cart_item_id FROM cart_items WHERE cart_id = $1 AND product_id = $2 ORDER BY cart_item_id LIMIT 1)
-        RETURNING cart_item_id, product_id, quantity`,
-      [cartId, productId, qty],
-    );
-    let item = upd.rows[0];
-    let status = 200;
-    if (!item) {
-      const ins = await pool.query(
-        'INSERT INTO cart_items (cart_id, product_id, quantity) VALUES ($1, $2, $3) RETURNING cart_item_id, product_id, quantity',
+      const upd = await client.query(
+        `UPDATE cart_items SET quantity = quantity + $3, updated_at = now()
+          WHERE cart_item_id = (SELECT cart_item_id FROM cart_items WHERE cart_id = $1 AND product_id = $2 ORDER BY cart_item_id LIMIT 1)
+          RETURNING cart_item_id, product_id, quantity`,
         [cartId, productId, qty],
       );
-      item = ins.rows[0];
-      status = 201;
-    }
-    await pool.query('UPDATE carts SET updated_at = now() WHERE cart_id = $1', [cartId]);
-    return c.json({ cart_id: cartId, item }, status);
+      let item = upd.rows[0];
+      let status = 200;
+      if (!item) {
+        const ins = await client.query(
+          'INSERT INTO cart_items (cart_id, product_id, quantity) VALUES ($1, $2, $3) RETURNING cart_item_id, product_id, quantity',
+          [cartId, productId, qty],
+        );
+        item = ins.rows[0];
+        status = 201;
+      }
+      await client.query('UPDATE carts SET updated_at = now() WHERE cart_id = $1', [cartId]);
+      return { status, body: { cart_id: cartId, item } };
+    });
+    return c.json(r.body, r.status);
   });
 
   app.patch('/carts/:id/items/:itemId', async (c) => {
@@ -167,19 +191,22 @@ export function createApp() {
     const qty = intParam(body?.quantity);
     if (!cartId || !itemId || !qty || qty > MAX_QTY) return c.json({ error: 'invalid_input' }, 400);
 
-    const cart = await pool.query('SELECT status FROM carts WHERE cart_id = $1', [cartId]);
-    if (cart.rowCount === 0) return c.json({ error: 'cart_not_found' }, 404);
-    if (cart.rows[0].status !== 'active') return c.json({ error: 'cart_not_active' }, 409);
+    const r = await inTransaction(async (client) => {
+      const cart = await client.query('SELECT status FROM carts WHERE cart_id = $1 FOR UPDATE', [cartId]);
+      if (cart.rowCount === 0) return { status: 404, body: { error: 'cart_not_found' } };
+      if (cart.rows[0].status !== 'active') return { status: 409, body: { error: 'cart_not_active' } };
 
-    const upd = await pool.query(
-      `UPDATE cart_items SET quantity = $3, updated_at = now()
-        WHERE cart_item_id = $2 AND cart_id = $1
-        RETURNING cart_item_id, product_id, quantity`,
-      [cartId, itemId, qty],
-    );
-    if (upd.rowCount === 0) return c.json({ error: 'item_not_found' }, 404);
-    await pool.query('UPDATE carts SET updated_at = now() WHERE cart_id = $1', [cartId]);
-    return c.json({ cart_id: cartId, item: upd.rows[0] });
+      const upd = await client.query(
+        `UPDATE cart_items SET quantity = $3, updated_at = now()
+          WHERE cart_item_id = $2 AND cart_id = $1
+          RETURNING cart_item_id, product_id, quantity`,
+        [cartId, itemId, qty],
+      );
+      if (upd.rowCount === 0) return { status: 404, body: { error: 'item_not_found' } };
+      await client.query('UPDATE carts SET updated_at = now() WHERE cart_id = $1', [cartId]);
+      return { status: 200, body: { cart_id: cartId, item: upd.rows[0] } };
+    });
+    return c.json(r.body, r.status);
   });
 
   app.post('/checkout', async (c) => {

@@ -77,6 +77,32 @@ async function ordersFor(cartIds) {
   check('S3 setiap pesanan memuat 2 item, tanpa pesanan parsial', orders.length === ok && orders.every((o) => o.n === 2), `(pesanan=${orders.length})`);
 }
 
+{
+  const [cart] = await makeCarts(1, [[PA, 1]]);
+  await setStock(PA, 100);
+  const statuses = await Promise.all(Array.from({ length: 10 }, () => post(cart)));
+  const ok = statuses.filter((st) => st === 201).length;
+  const stock = await getStock(PA);
+  const orders = await ordersFor([cart]);
+  check('S4 cart yang sama di-checkout 10x bersamaan, tepat 1 berhasil', ok === 1, `(berhasil=${ok}, status=${JSON.stringify(statuses)})`);
+  check('S4 hanya 1 pesanan untuk cart tersebut', orders.length === 1, `(pesanan=${orders.length})`);
+  check('S4 stok berkurang tepat 1 kali', stock === 99, `(stok=${stock})`);
+}
+
+{
+  const [cart] = await makeCarts(1, [[PA, 1]]);
+  const add = () =>
+    fetch(`${BASE}/carts/${cart}/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-run-id': 'CONCURRENCY-TEST' },
+      body: JSON.stringify({ product_id: PB, quantity: 1 }),
+    }).then((r) => r.status);
+  const statuses = await Promise.all(Array.from({ length: 10 }, add));
+  const rows = (await db.query('SELECT quantity FROM cart_items WHERE cart_id = $1 AND product_id = $2', [cart, PB])).rows;
+  check('S5 10 tambah item bersamaan, semua berhasil', statuses.every((st) => st === 200 || st === 201), `(status=${JSON.stringify(statuses)})`);
+  check('S5 produk yang sama tetap satu baris dengan jumlah 10', rows.length === 1 && rows[0].quantity === 10, `(baris=${rows.length}, jumlah=${rows.map((x) => x.quantity)})`);
+}
+
 await db.end();
 console.log(failures ? `\n${failures} pemeriksaan gagal.` : '\nSemua pemeriksaan lulus. Jalankan `npm run db:reset` sebelum pengujian berikutnya.');
 process.exit(failures ? 1 : 0);
