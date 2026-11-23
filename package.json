@@ -1,0 +1,16 @@
+{
+  "name": "umkm-deploy-benchmark",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Prototype backend toko online UMKM (Hono + Node.js + PostgreSQL) untuk perbandingan deployment VM dan Cloud Run",
+  "type": "module",
+  "engines": {
+    "node": ">=22.9"
+  },
+  "scripts": {},
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.20",
+    "pg": "^8.23.1"
+  }
+}
