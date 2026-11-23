@@ -1,10 +1,11 @@
 // Endpoint backend toko online (Tabel 3.3) + health check.
-// Langkah 5: lima endpoint Read. Endpoint Mixed dan Transactional ditambahkan pada langkah berikutnya.
+// Langkah 6: lima endpoint Read + dua endpoint Mixed Read/Write. Endpoint checkout ditambahkan pada langkah 7.
 import { Hono } from 'hono';
 import { pool } from './db.js';
 import { logRequest, log } from './log.js';
 
 const MAX_LIMIT = 50;
+const MAX_QTY = 10;
 
 const intParam = (v) => {
   const n = Number(v);
@@ -15,6 +16,13 @@ const offsetParam = (v) => {
   const n = Number(v ?? 0);
   return Number.isSafeInteger(n) && n >= 0 ? n : 0;
 };
+async function readJson(c) {
+  try {
+    return await c.req.json();
+  } catch {
+    return null;
+  }
+}
 
 export function createApp() {
   const app = new Hono();
@@ -125,6 +133,69 @@ export function createApp() {
       [id],
     );
     return c.json({ ...cart.rows[0], items: items.rows });
+  });
+
+  // ---------- Mixed Read/Write ----------
+
+  // POST /carts/:id/items : tambah item ke keranjang
+  app.post('/carts/:id/items', async (c) => {
+    c.set('route', '/carts/:id/items');
+    const cartId = intParam(c.req.param('id'));
+    const body = await readJson(c);
+    const productId = intParam(body?.product_id);
+    const qty = intParam(body?.quantity);
+    if (!cartId || !productId || !qty || qty > MAX_QTY) return c.json({ error: 'invalid_input' }, 400);
+
+    // Baca: cart harus aktif dan produk harus aktif
+    const cart = await pool.query('SELECT status FROM carts WHERE cart_id = $1', [cartId]);
+    if (cart.rowCount === 0) return c.json({ error: 'cart_not_found' }, 404);
+    if (cart.rows[0].status !== 'active') return c.json({ error: 'cart_not_active' }, 409);
+    const prod = await pool.query('SELECT is_active FROM products WHERE product_id = $1', [productId]);
+    if (prod.rowCount === 0 || !prod.rows[0].is_active) return c.json({ error: 'product_not_available' }, 422);
+
+    // Tulis: tambah jumlah bila produk sudah ada di keranjang, selain itu sisipkan item baru
+    const upd = await pool.query(
+      `UPDATE cart_items SET quantity = quantity + $3, updated_at = now()
+        WHERE cart_item_id = (SELECT cart_item_id FROM cart_items WHERE cart_id = $1 AND product_id = $2 ORDER BY cart_item_id LIMIT 1)
+        RETURNING cart_item_id, product_id, quantity`,
+      [cartId, productId, qty],
+    );
+    let item = upd.rows[0];
+    let status = 200;
+    if (!item) {
+      const ins = await pool.query(
+        'INSERT INTO cart_items (cart_id, product_id, quantity) VALUES ($1, $2, $3) RETURNING cart_item_id, product_id, quantity',
+        [cartId, productId, qty],
+      );
+      item = ins.rows[0];
+      status = 201;
+    }
+    await pool.query('UPDATE carts SET updated_at = now() WHERE cart_id = $1', [cartId]);
+    return c.json({ cart_id: cartId, item }, status);
+  });
+
+  // PATCH /carts/:id/items/:itemId : ubah jumlah item
+  app.patch('/carts/:id/items/:itemId', async (c) => {
+    c.set('route', '/carts/:id/items/:itemId');
+    const cartId = intParam(c.req.param('id'));
+    const itemId = intParam(c.req.param('itemId'));
+    const body = await readJson(c);
+    const qty = intParam(body?.quantity);
+    if (!cartId || !itemId || !qty || qty > MAX_QTY) return c.json({ error: 'invalid_input' }, 400);
+
+    const cart = await pool.query('SELECT status FROM carts WHERE cart_id = $1', [cartId]);
+    if (cart.rowCount === 0) return c.json({ error: 'cart_not_found' }, 404);
+    if (cart.rows[0].status !== 'active') return c.json({ error: 'cart_not_active' }, 409);
+
+    const upd = await pool.query(
+      `UPDATE cart_items SET quantity = $3, updated_at = now()
+        WHERE cart_item_id = $2 AND cart_id = $1
+        RETURNING cart_item_id, product_id, quantity`,
+      [cartId, itemId, qty],
+    );
+    if (upd.rowCount === 0) return c.json({ error: 'item_not_found' }, 404);
+    await pool.query('UPDATE carts SET updated_at = now() WHERE cart_id = $1', [cartId]);
+    return c.json({ cart_id: cartId, item: upd.rows[0] });
   });
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));

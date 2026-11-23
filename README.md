@@ -68,6 +68,15 @@ WORKERS=2 npm start    # dua worker (VM-M); VM-L memakai WORKERS=4
 | GET | `/orders/:id` |
 | GET | `/carts/:id` |
 
+### Endpoint Mixed Read/Write (Tabel 3.3)
+
+| Method | Endpoint | Body |
+|---|---|---|
+| POST | `/carts/:id/items` | `{"product_id": 1, "quantity": 1}` |
+| PATCH | `/carts/:id/items/:itemId` | `{"quantity": 2}` |
+
+Hanya cart berstatus `active` yang dapat diubah; `quantity` 1–10.
+
 Health check: `GET /health`, `GET /health/db`. Header opsional `X-Run-Id` dicatat di setiap baris log.
 
 Langkah selanjutnya ditambahkan bertahap.
