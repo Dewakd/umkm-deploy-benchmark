@@ -23,4 +23,11 @@ docker compose ps           # status harus "healthy"
 docker compose down         # matikan
 ```
 
+## Skema database (Gambar 3.3)
+
+```bash
+docker compose exec -T db psql -U postgres -d toko -v ON_ERROR_STOP=1 < database/schema.sql
+docker compose exec db psql -U postgres -d toko -c '\dt'
+```
+
 Langkah selanjutnya ditambahkan bertahap.
