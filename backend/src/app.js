@@ -1,8 +1,7 @@
-// Endpoint backend toko online (Tabel 3.3) + health check.
-// Langkah 6: lima endpoint Read + dua endpoint Mixed Read/Write. Endpoint checkout ditambahkan pada langkah 7.
 import { Hono } from 'hono';
 import { pool } from './db.js';
 import { logRequest, log } from './log.js';
+import { checkout } from './checkout.js';
 
 const MAX_LIMIT = 50;
 const MAX_QTY = 10;
@@ -27,7 +26,6 @@ async function readJson(c) {
 export function createApp() {
   const app = new Hono();
 
-  // Log satu baris per request, ditandai Run ID dari header X-Run-Id (dikirim oleh k6)
   app.use('*', async (c, next) => {
     const t0 = performance.now();
     await next();
@@ -45,16 +43,12 @@ export function createApp() {
     return c.json({ error: 'internal_error' }, 500);
   });
 
-  // Health check (tanpa database) dan health check database
   app.get('/health', (c) => c.json({ status: 'ok' }));
   app.get('/health/db', async (c) => {
     await pool.query('SELECT 1');
     return c.json({ status: 'ok' });
   });
 
-  // ---------- Read ----------
-
-  // GET /products : daftar produk
   app.get('/products', async (c) => {
     c.set('route', '/products');
     const limit = limitParam(c.req.query('limit'));
@@ -68,7 +62,6 @@ export function createApp() {
     return c.json({ items: r.rows, limit, offset });
   });
 
-  // GET /products/search?q= : pencarian produk
   app.get('/products/search', async (c) => {
     c.set('route', '/products/search');
     const q = (c.req.query('q') ?? '').trim();
@@ -83,7 +76,6 @@ export function createApp() {
     return c.json({ items: r.rows, q, limit });
   });
 
-  // GET /products/:id : detail produk
   app.get('/products/:id', async (c) => {
     c.set('route', '/products/:id');
     const id = intParam(c.req.param('id'));
@@ -101,7 +93,6 @@ export function createApp() {
     return c.json(r.rows[0]);
   });
 
-  // GET /orders/:id : detail pesanan
   app.get('/orders/:id', async (c) => {
     c.set('route', '/orders/:id');
     const id = intParam(c.req.param('id'));
@@ -119,7 +110,6 @@ export function createApp() {
     return c.json({ ...o.rows[0], items: items.rows });
   });
 
-  // GET /carts/:id : isi keranjang
   app.get('/carts/:id', async (c) => {
     c.set('route', '/carts/:id');
     const id = intParam(c.req.param('id'));
@@ -135,9 +125,6 @@ export function createApp() {
     return c.json({ ...cart.rows[0], items: items.rows });
   });
 
-  // ---------- Mixed Read/Write ----------
-
-  // POST /carts/:id/items : tambah item ke keranjang
   app.post('/carts/:id/items', async (c) => {
     c.set('route', '/carts/:id/items');
     const cartId = intParam(c.req.param('id'));
@@ -146,14 +133,12 @@ export function createApp() {
     const qty = intParam(body?.quantity);
     if (!cartId || !productId || !qty || qty > MAX_QTY) return c.json({ error: 'invalid_input' }, 400);
 
-    // Baca: cart harus aktif dan produk harus aktif
     const cart = await pool.query('SELECT status FROM carts WHERE cart_id = $1', [cartId]);
     if (cart.rowCount === 0) return c.json({ error: 'cart_not_found' }, 404);
     if (cart.rows[0].status !== 'active') return c.json({ error: 'cart_not_active' }, 409);
     const prod = await pool.query('SELECT is_active FROM products WHERE product_id = $1', [productId]);
     if (prod.rowCount === 0 || !prod.rows[0].is_active) return c.json({ error: 'product_not_available' }, 422);
 
-    // Tulis: tambah jumlah bila produk sudah ada di keranjang, selain itu sisipkan item baru
     const upd = await pool.query(
       `UPDATE cart_items SET quantity = quantity + $3, updated_at = now()
         WHERE cart_item_id = (SELECT cart_item_id FROM cart_items WHERE cart_id = $1 AND product_id = $2 ORDER BY cart_item_id LIMIT 1)
@@ -174,7 +159,6 @@ export function createApp() {
     return c.json({ cart_id: cartId, item }, status);
   });
 
-  // PATCH /carts/:id/items/:itemId : ubah jumlah item
   app.patch('/carts/:id/items/:itemId', async (c) => {
     c.set('route', '/carts/:id/items/:itemId');
     const cartId = intParam(c.req.param('id'));
@@ -196,6 +180,22 @@ export function createApp() {
     if (upd.rowCount === 0) return c.json({ error: 'item_not_found' }, 404);
     await pool.query('UPDATE carts SET updated_at = now() WHERE cart_id = $1', [cartId]);
     return c.json({ cart_id: cartId, item: upd.rows[0] });
+  });
+
+  app.post('/checkout', async (c) => {
+    c.set('route', '/checkout');
+    const body = await readJson(c);
+    const cartId = intParam(body?.cart_id);
+    if (!cartId) return c.json({ error: 'invalid_input' }, 400);
+    const r = await checkout({
+      cartId,
+      attemptId: c.req.header('x-checkout-attempt-id') ?? body?.checkout_attempt_id,
+      runId: c.req.header('x-run-id'),
+    });
+    if (r.ok) {
+      return c.json({ order_id: r.orderId, checkout_attempt_id: r.checkoutAttemptId, retries: r.retries }, 201);
+    }
+    return c.json({ error: r.reason, checkout_attempt_id: r.checkoutAttemptId, retries: r.retries }, r.status);
   });
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));

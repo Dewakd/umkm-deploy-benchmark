@@ -1,5 +1,3 @@
-// Application log dalam format JSON satu baris per kejadian.
-// Cloud Logging (Cloud Run) dan Ops Agent (VM) dapat membaca format ini dari stdout.
 const LOG_REQUESTS = process.env.LOG_REQUESTS !== '0';
 
 export function log(entry) {

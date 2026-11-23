@@ -1,6 +1,3 @@
-// Entry point. Jumlah worker ditentukan lewat env WORKERS (Subbab 3.2.3, 3.3.1):
-//   VM-S = 1, VM-M = 2, VM-L = 4, Cloud Run = 1 (satu proses Node.js per instance).
-// WORKERS > 1 memakai modul Cluster Node.js; WORKERS = 1 menjalankan satu proses tanpa cluster.
 import cluster from 'node:cluster';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
@@ -30,7 +27,6 @@ if (WORKERS > 1 && cluster.isPrimary) {
   let shuttingDown = false;
   for (let i = 0; i < WORKERS; i += 1) cluster.fork();
   cluster.on('exit', (worker, code, signal) => {
-    // Dicatat agar run yang terdampak dapat ditandai saat validasi.
     log({ type: 'worker_exit', worker_pid: worker.process.pid, code, signal });
     if (!shuttingDown) cluster.fork();
   });

@@ -1,4 +1,3 @@
-// Utilitas bersama untuk seed dan verifikasi.
 import pg from 'pg';
 
 pg.types.setTypeParser(20, (v) => Number(v));
@@ -12,7 +11,6 @@ export function connect() {
   return new pg.Client({ connectionString: process.env.DATABASE_URL });
 }
 
-// PRNG deterministik (mulberry32) agar dataset dapat dibentuk ulang dengan seed yang sama.
 export function prng(seed) {
   let a = seed >>> 0;
   const next = () => {
@@ -29,7 +27,6 @@ export function prng(seed) {
   };
 }
 
-// Membaca argumen CLI sederhana: --nama nilai atau --flag
 export function parseArgs(argv = process.argv.slice(2)) {
   const out = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -42,7 +39,6 @@ export function parseArgs(argv = process.argv.slice(2)) {
   return out;
 }
 
-// INSERT banyak baris sekaligus dalam beberapa batch (batas 65.535 parameter per query).
 export async function insertMany(client, table, columns, rows) {
   if (rows.length === 0) return;
   const perRow = columns.length;

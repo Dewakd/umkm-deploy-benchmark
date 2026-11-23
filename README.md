@@ -77,6 +77,27 @@ WORKERS=2 npm start    # dua worker (VM-M); VM-L memakai WORKERS=4
 
 Hanya cart berstatus `active` yang dapat diubah; `quantity` 1–10.
 
+### Endpoint Transactional (Tabel 3.3, Gambar 3.4)
+
+| Method | Endpoint | Body |
+|---|---|---|
+| POST | `/checkout` | `{"cart_id": 3001}` |
+
+Alur: BEGIN → validasi cart dan produk → cek stok → buat order dan order_items → Conditional Stock Update → cart menjadi `checked_out` → COMMIT.
+Kegagalan → ROLLBACK; transient database error (40001/40P01) di-retry maksimal satu kali.
+Status COMMIT yang belum pasti diverifikasi tanpa retry otomatis.
+Header opsional `X-Checkout-Attempt-Id` (dibuat otomatis bila kosong). Setiap percobaan dicatat sebagai log `type: "checkout"`.
+
 Health check: `GET /health`, `GET /health/db`. Header opsional `X-Run-Id` dicatat di setiap baris log.
+
+## Uji fungsi
+
+```bash
+npm run db:reset
+npm start                 # terminal lain
+npm run test:smoke        # 12 kasus, semua harus PASS
+npm run db:verify-run     # integritas transaksi, harus "ok": true
+npm run db:reset
+```
 
 Langkah selanjutnya ditambahkan bertahap.

@@ -1,14 +1,3 @@
-// Pembangkitan dataset sintetis yang dapat direproduksi (Subbab 3.4.4) sekaligus reset baseline.
-//
-// Contoh:
-//   node database/seed.js --init                       # buat skema + isi baseline (default 5.000 cart checkout)
-//   node database/seed.js                              # reset ke baseline yang sama
-//   node database/seed.js --rps 80 --duration 180      # jumlah cart checkout dihitung dari kandidat RPS
-//   node database/seed.js --checkout-carts 60000 --out data/manifest/final.json
-//
-// Jumlah cart checkout (transaction-ready) dari kandidat RPS:
-//   N = ceil(R x durasi x proporsi Transactional x safety margin)
-// Proporsi Transactional default 0,50 (Heavy), durasi default 180 detik (satu kandidat kalibrasi).
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
@@ -26,7 +15,7 @@ const P = {
   historicOrders: num('historic-orders', 'HISTORIC_ORDERS', 2000),
   readCarts: num('read-carts', 'READ_CARTS', 500),
   mixedCarts: num('mixed-carts', 'MIXED_CARTS', 500),
-  stockMargin: num('stock-margin', 'STOCK_MARGIN', 2), // stok = permintaan cart checkout x margin + base
+  stockMargin: num('stock-margin', 'STOCK_MARGIN', 2),
   stockBase: num('stock-base', 'STOCK_BASE', 100),
 };
 
@@ -41,7 +30,6 @@ if (args.rps) {
 }
 const outPath = resolve(process.cwd(), args.out ?? 'data/manifest/baseline.json');
 
-// ---------- Data acuan ----------
 const CATEGORIES = [
   'Fashion Pria', 'Fashion Wanita', 'Sepatu', 'Tas', 'Elektronik', 'Aksesoris HP', 'Komputer',
   'Rumah Tangga', 'Dapur', 'Kecantikan', 'Kesehatan', 'Makanan Ringan', 'Minuman', 'Olahraga',
@@ -69,15 +57,15 @@ function generate() {
   const products = [];
   for (let i = 1; i <= P.products; i += 1) {
     const name = `${r.pick(NOUNS)} ${r.pick(ADJS)} ${String(i).padStart(4, '0')}`;
-    const price = (r.int(10, 1000) * 500).toFixed(2); // Rp5.000 - Rp500.000
+    const price = (r.int(10, 1000) * 500).toFixed(2);
     products.push([r.int(1, categories.length), `SKU-${String(i).padStart(5, '0')}`, name, `Deskripsi ${name}`, price]);
   }
 
   const users = [];
   for (let i = 1; i <= P.users; i += 1) users.push([`${r.pick(FIRST)} ${r.pick(LAST)}`, `user${i}@contoh.test`]);
 
-  const carts = []; // [user_id, status]
-  const cartItems = []; // [cart_id, product_id, quantity]
+  const carts = [];
+  const cartItems = [];
   const cartItemsByCart = [];
   const addCart = (status, maxQty) => {
     const cartId = carts.length + 1;
@@ -97,7 +85,6 @@ function generate() {
     return cartId;
   };
 
-  // Urutan sisip tetap -> ID identitas selalu sama setelah reset (RESTART IDENTITY)
   const ranges = {};
   const span = (key, count, status, maxQty) => {
     const first = carts.length + 1;
@@ -109,7 +96,6 @@ function generate() {
   span('mixed_carts', P.mixedCarts, 'active', 3);
   span('checkout_carts', P.checkoutCarts, 'active', 2);
 
-  // Pesanan historis untuk endpoint GET /orders/:id (satu pesanan per cart historis)
   const orders = [];
   const orderItems = [];
   for (let cartId = ranges.historic_carts.first; cartId <= ranges.historic_carts.last; cartId += 1) {
@@ -124,7 +110,6 @@ function generate() {
     orders.push([carts[cartId - 1][0], cartId, 'created', (total / 100).toFixed(2)]);
   }
 
-  // Stok mencukupi seluruh cart checkout dengan safety margin
   const demand = new Array(P.products + 1).fill(0);
   for (let cartId = ranges.checkout_carts.first; cartId <= ranges.checkout_carts.last; cartId += 1) {
     for (const it of cartItemsByCart[cartId]) demand[it.productId] += it.quantity;
@@ -132,7 +117,6 @@ function generate() {
   const stock = [];
   for (let pid = 1; pid <= P.products; pid += 1) stock.push(Math.ceil(demand[pid] * P.stockMargin) + P.stockBase);
 
-  // Kata kunci pencarian yang pasti menghasilkan produk
   const searchTerms = [...new Set(products.map((p) => p[2].split(' ')[0].toLowerCase()))].sort();
   const mixedCarts = [];
   for (let cartId = ranges.mixed_carts.first; cartId <= ranges.mixed_carts.last; cartId += 1) {
@@ -168,7 +152,7 @@ async function main() {
       d.orderItems,
     );
     await client.query('COMMIT');
-    await client.query('ANALYZE'); // statistik planner konsisten setelah reset
+    await client.query('ANALYZE');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     throw err;
@@ -199,7 +183,7 @@ async function main() {
     orders: { first: 1, last: d.orders.length },
     ...d.ranges,
     mixed_cart_items: d.mixedCarts,
-    baseline_stock: d.stock, // indeks 0 = product_id 1
+    baseline_stock: d.stock,
     generated_at: new Date().toISOString(),
   };
   await mkdir(dirname(outPath), { recursive: true });

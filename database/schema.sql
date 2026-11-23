@@ -1,7 +1,3 @@
--- Skema database backend toko online (Subbab 3.2.4, Gambar 3.3).
--- Kolom, PK, FK, dan UNIQUE mengikuti Gambar 3.3. CHECK constraint ditambahkan
--- untuk menjaga integritas (mis. stok tidak boleh negatif, Subbab 3.2.5).
-
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 CREATE TABLE IF NOT EXISTS users (
@@ -75,7 +71,6 @@ CREATE TABLE IF NOT EXISTS order_items (
   subtotal              NUMERIC(14,2) NOT NULL CHECK (subtotal >= 0)
 );
 
--- Indeks untuk FK dan pola query endpoint
 CREATE INDEX IF NOT EXISTS idx_products_category   ON products (category_id);
 CREATE INDEX IF NOT EXISTS idx_products_name_trgm  ON products USING gin (name gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS idx_carts_user          ON carts (user_id);

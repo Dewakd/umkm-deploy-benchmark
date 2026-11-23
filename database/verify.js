@@ -1,8 +1,3 @@
-// Verifikasi database.
-//   node database/verify.js              -> pemeriksaan baseline sebelum run (Subbab 3.4.4, 3.6.3)
-//   node database/verify.js --post-run   -> integritas transaksi setelah run (untuk STR, Persamaan 2.3)
-// Opsi: --manifest <path> (default data/manifest/baseline.json), --out <file.json>
-// Exit code 1 bila pemeriksaan gagal.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { connect, parseArgs } from './lib/common.js';
@@ -57,8 +52,6 @@ async function baselineCheck(client, m) {
 async function postRunCheck(client, m) {
   const lastBaselineOrder = m.orders.last;
 
-  // Pesanan baru: harus punya item, subtotal = qty x harga, total = jumlah subtotal,
-  // cart berstatus checked_out, dan satu cart hanya menghasilkan satu pesanan.
   const orders = (
     await client.query(
       `SELECT o.order_id, o.cart_id, o.total_amount, c.status AS cart_status,
@@ -86,7 +79,6 @@ async function postRunCheck(client, m) {
     if (why.length) invalid.push({ order_id: o.order_id, cart_id: o.cart_id, why });
   }
 
-  // Rekonsiliasi stok: penurunan stok tiap produk = jumlah unit pada pesanan baru
   const sold = new Map(
     (
       await client.query(
@@ -105,7 +97,6 @@ async function postRunCheck(client, m) {
     if (r.stock_quantity !== expected) stockMismatch.push({ product_id: r.product_id, expected, actual: r.stock_quantity });
   }
 
-  // Cart checkout yang berubah status tanpa pesanan menandakan perubahan parsial
   const orphanCarts = await one(
     client,
     `SELECT count(*)::int AS n FROM carts c
@@ -125,7 +116,6 @@ async function postRunCheck(client, m) {
     stock_mismatch_count: stockMismatch.length,
     negative_stock_products: negative,
     carts_checked_out_without_order: orphanCarts.n,
-    note: 'valid_orders = N_transaksi,valid pada Persamaan (2.3); N_transaksi,attempt diambil dari log checkout per Run ID.',
   };
 }
 
