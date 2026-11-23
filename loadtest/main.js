@@ -4,6 +4,7 @@ import { ENDPOINTS, BLOCK_SIZE, blockTemplate } from './workloads.js';
 
 const BASE_URL = (__ENV.BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const WORKLOAD = (__ENV.WORKLOAD || 'heavy').toLowerCase();
+const PATTERN = (__ENV.PATTERN || 'steady').toLowerCase();
 const RPS = Number(__ENV.RPS || 10);
 const DURATION = __ENV.DURATION || '3m';
 const RUN_ID = __ENV.RUN_ID || 'LOCAL';
@@ -19,6 +20,45 @@ const CHECKOUT_PER_BLOCK = TEMPLATE.filter((e) => e === 'checkout').length;
 const CHECKOUT_FIRST = manifest.checkout_carts.first;
 const CHECKOUT_COUNT = manifest.checkout_carts.last - manifest.checkout_carts.first + 1;
 
+function toSeconds(d) {
+  const m = String(d).match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+  if (!m || (!m[1] && !m[2] && !m[3])) throw new Error(`DURATION tidak valid: ${d}`);
+  return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
+}
+
+const rate = (factor) => Math.round(RPS * factor * 100);
+const TOTAL_S = toSeconds(DURATION);
+
+function buildScenario() {
+  const base = { timeUnit: '100s', preAllocatedVUs: PRE_VUS, maxVUs: MAX_VUS };
+  if (PATTERN === 'steady') {
+    return Object.assign({ executor: 'constant-arrival-rate', rate: rate(1), duration: `${TOTAL_S}s` }, base);
+  }
+  if (PATTERN === 'rampup') {
+    return Object.assign({ executor: 'ramping-arrival-rate', startRate: rate(0.5), stages: [{ target: rate(1.5), duration: `${TOTAL_S}s` }] }, base);
+  }
+  if (PATTERN === 'spike') {
+    const low = Math.round(TOTAL_S * 0.4);
+    const high = Math.round(TOTAL_S * 0.2);
+    const tail = TOTAL_S - low - high;
+    return Object.assign(
+      {
+        executor: 'ramping-arrival-rate',
+        startRate: rate(0.75),
+        stages: [
+          { target: rate(0.75), duration: `${low}s` },
+          { target: rate(2), duration: '0s' },
+          { target: rate(2), duration: `${high}s` },
+          { target: rate(0.75), duration: '0s' },
+          { target: rate(0.75), duration: `${tail}s` },
+        ],
+      },
+      base,
+    );
+  }
+  throw new Error(`PATTERN tidak dikenal: ${PATTERN}`);
+}
+
 const endpointThresholds = {};
 for (const e of ENDPOINTS) endpointThresholds[`http_reqs{endpoint:${e}}`] = ['count>=0'];
 
@@ -26,16 +66,7 @@ export const options = {
   discardResponseBodies: true,
   summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
   thresholds: endpointThresholds,
-  scenarios: {
-    load: {
-      executor: 'constant-arrival-rate',
-      rate: Math.round(RPS * 100),
-      timeUnit: '100s',
-      duration: DURATION,
-      preAllocatedVUs: PRE_VUS,
-      maxVUs: MAX_VUS,
-    },
-  },
+  scenarios: { load: buildScenario() },
 };
 
 function hash(a, b) {
@@ -142,6 +173,7 @@ export function handleSummary(data) {
   const result = {
     run_id: RUN_ID,
     workload: WORKLOAD,
+    pattern: PATTERN,
     target_rps: RPS,
     duration: DURATION,
     seed: SEED,

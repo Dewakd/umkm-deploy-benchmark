@@ -146,6 +146,7 @@ npm run db:reset
 |---|---|---|
 | `BASE_URL` | `http://localhost:8080` | Alamat backend yang diuji |
 | `WORKLOAD` | `heavy` | `light`, `medium`, `heavy` (Tabel 3.4) |
+| `PATTERN` | `steady` | `steady`, `rampup`, `spike` (Subbab 3.7.2) |
 | `RPS` | `10` | Target request rate |
 | `DURATION` | `3m` | Durasi pengamatan |
 | `RUN_ID` | `LOCAL` | Dikirim sebagai header `X-Run-Id` |
@@ -154,6 +155,18 @@ npm run db:reset
 | `TIMEOUT` | `10s` | HTTP timeout per request |
 | `MANIFEST` | `../data/manifest/baseline.json` | Daftar ID hasil seed |
 | `SUMMARY_FILE` | kosong | Simpan ringkasan run ke file JSON |
+
+Pola trafik (R = `RPS`, durasi = `DURATION`, pengujian utama 10 menit):
+
+| Pola | Bentuk | Volume |
+|---|---|---|
+| `steady` | R konstan | 10 R·menit |
+| `rampup` | naik linear 0,5 R → 1,5 R | 10 R·menit |
+| `spike` | 0,75 R selama 40% durasi → 2 R selama 20% → 0,75 R selama 40% | 10 R·menit |
+
+```bash
+k6 run -e WORKLOAD=heavy -e PATTERN=spike -e RPS=20 -e DURATION=10m loadtest/main.js
+```
 
 Distribusi endpoint (Tabel 3.5) diterapkan per blok 200 request yang urutannya diacak dengan seed, sehingga proporsi setiap endpoint tepat dan urutannya sama di semua deployment. Setiap cart checkout dipakai sekali, sehingga database harus di-reset sebelum setiap run.
 
