@@ -197,6 +197,35 @@ k6 run -e BASE_URL=http://localhost:8090 -e WORKLOAD=heavy -e PATTERN=spike -e R
 
 Generator dinyatakan siap bila target beban tercapai, `dropped_iterations` = 0, `vus_max` di bawah `MAX_VUS`, serta CPU dan memori generator tidak jenuh. Bila ada `dropped_iterations`, naikkan `PRE_VUS`/`MAX_VUS` lalu ulangi.
 
-Keberhasilan request dihitung dari status HTTP 200–299 (`http.expectedStatuses`).
+Keberhasilan request dihitung dari status HTTP 200–299 (`http.expectedStatuses`). Redirect tidak diikuti (`maxRedirects: 0`) sehingga status 3xx dihitung gagal.
+
+## Runner satu run (Subbab 3.6.3, Gambar 3.6)
+
+```bash
+npm run bench -- --deployment local --workload heavy --pattern steady --rps 20 --duration 1m
+```
+
+Urutan otomatis: reset baseline → verifikasi baseline → health check → (Cloud Run) tunggu instance count = 0 → k6 → verifikasi pasca-run → simpan hasil.
+
+| Opsi | Default | Keterangan |
+|---|---|---|
+| `--deployment` | `local` | `vm-s`, `vm-m`, `vm-l`, `cloudrun`, `local` |
+| `--workload` | `heavy` | `light`, `medium`, `heavy` |
+| `--pattern` | `steady` | `steady`, `rampup`, `spike` |
+| `--rps` | `10` | Target request rate |
+| `--duration` | `10m` | Durasi pengamatan |
+| `--base-url` | `http://localhost:8080` | Alamat backend |
+| `--run-id` | otomatis | `<deployment>-<workload>-<pattern>-<waktu>` |
+| `--checkout-carts` | `5000` | Jumlah cart checkout pada dataset |
+| `--pre-vus` / `--max-vus` | `50` / `500` | Kapasitas eksekusi k6 |
+| `--instance-count-cmd` | kosong | Perintah yang mencetak jumlah instance Cloud Run |
+| `--raw-metrics` | `1` | `0` untuk tidak menyimpan metrik mentah k6 |
+
+Hasil tersimpan di `data/runs/<RUN_ID>/`: `meta.json` (konfigurasi, versi, observation window), `k6-summary.json`, `k6-raw.json.gz`, `baseline-verify.json`, `postrun-verify.json`, log setiap tahap, dan `result.json`.
+
+Status run:
+- `INVALID`: reset/verifikasi baseline gagal, health check gagal, cart checkout kurang, instance tidak kembali ke nol, atau k6 berhenti tidak normal.
+- `REVIEW`: ada `dropped_iterations` atau `vus_max` mencapai `MAX_VUS`; perlu diperiksa apakah berasal dari generator atau backend.
+- `VALID`: lainnya. Verdict PASS/FAIL memakai Tabel 3.8 (p95 ≤ 800 ms, error rate ≤ 0,1%, STR ≥ 99,9%).
 
 Langkah selanjutnya ditambahkan bertahap.

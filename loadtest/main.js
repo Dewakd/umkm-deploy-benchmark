@@ -66,6 +66,7 @@ for (const e of ENDPOINTS) endpointThresholds[`http_reqs{endpoint:${e}}`] = ['co
 
 export const options = {
   discardResponseBodies: true,
+  maxRedirects: 0,
   summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
   thresholds: endpointThresholds,
   scenarios: { load: buildScenario() },
