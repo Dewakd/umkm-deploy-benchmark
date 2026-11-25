@@ -228,4 +228,66 @@ Status run:
 - `REVIEW`: ada `dropped_iterations` atau `vus_max` mencapai `MAX_VUS`; perlu diperiksa apakah berasal dari generator atau backend.
 - `VALID`: lainnya. Verdict PASS/FAIL memakai Tabel 3.8 (p95 ≤ 800 ms, error rate ≤ 0,1%, STR ≥ 99,9%).
 
+## Runner blok acak (Subbab 3.6.2, 3.6.4, 3.7.3, Gambar 3.6)
+
+Salin konfigurasi lalu isi alamat setiap deployment dan RPS hasil kalibrasi:
+
+```bash
+cp experiment.example.json experiment.json
+```
+
+| Kunci | Keterangan |
+|---|---|
+| `duration` | Durasi tiap run (`10m`) |
+| `checkout_carts` | Jumlah cart checkout pada dataset beku, harus cukup untuk RPS tertinggi |
+| `dataset_seed` | Seed dataset |
+| `pre_vus` / `max_vus` | Kapasitas eksekusi k6 hasil pilot generator check |
+| `zero_wait_timeout_s` | Batas tunggu instance Cloud Run kembali ke nol |
+| `rps.light/medium/heavy` | Target RPS per workload hasil kalibrasi |
+| `deployments.<nama>.base_url` | Alamat `vm-s`, `vm-m`, `vm-l`, `cloudrun` |
+| `deployments.cloudrun.instance_count_cmd` | Perintah yang mencetak jumlah instance Cloud Run |
+
+Membuat rencana (urutan diacak dengan seed dan disimpan; rencana tidak bisa dibuat ulang):
+
+```bash
+npm run block -- plan --phase steady
+npm run block -- plan --phase dynamic --vm vm-s
+npm run block -- plan --phase escalation --vm vm-m
+```
+
+| Fase | Isi |
+|---|---|
+| `steady` | 5 blok × 12 kondisi (4 deployment × 3 workload) |
+| `dynamic` | 5 blok × 4 kondisi (ramp-up/spike Heavy pada VM pembanding dan Cloud Run) |
+| `escalation-<vm>` | 5 blok × 2 kondisi (ramp-up/spike Heavy pada VM tambahan) |
+
+Menjalankan, melihat progres, dan memutuskan REVIEW:
+
+```bash
+npm run block -- run --phase steady
+npm run block -- run --phase steady --until-block 1
+npm run block -- status --phase steady
+npm run block -- status --phase steady --block 2
+npm run block -- decide --phase steady --as VALID --reason "dropped_iterations berasal dari backend"
+```
+
+Menghapus rencana (seed wajib diisi sebagai konfirmasi):
+
+```bash
+npm run block -- delete --phase steady --seed 1
+npm run block -- delete --phase steady --seed 1 --force
+```
+
+Tanpa `--force`, penghapusan hanya diizinkan bila rencana belum memiliki run sama sekali. Dengan `--force`, rencana dihapus beserta seluruh folder run miliknya. Penghapusan ditolak bila runner fase tersebut sedang berjalan.
+
+Perilaku runner:
+- Slot dijalankan berurutan sesuai rencana; setiap slot memanggil `runner/run.js`.
+- Run `INVALID`: runner berhenti agar penyebab diinvestigasi dan diperbaiki; perintah `run` berikutnya mengulang slot yang sama dengan Run ID baru.
+- Tiga percobaan INVALID berturut-turut pada satu slot: slot menjadi `UNRESOLVED` dan slot kondisi yang sama pada blok berikutnya menjadi `SKIPPED`.
+- Run `REVIEW`: runner berhenti sampai diputuskan `VALID` atau `INVALID` dengan `decide`; keputusan disimpan di `data/runs/<RUN_ID>/decision.json`.
+- Run yang terputus (laptop mati, Ctrl+C) dicatat INVALID `run_terputus` saat runner dijalankan lagi.
+- `RPS`, durasi, cart, dan kapasitas k6 dibekukan saat rencana dibuat; alamat deployment dibaca dari `experiment.json` setiap run.
+
+Status setiap fase tersimpan di `data/blocks/<fase>/state.json`. Folder `data/` tidak masuk git, jadi cadangkan secara berkala.
+
 Langkah selanjutnya ditambahkan bertahap.

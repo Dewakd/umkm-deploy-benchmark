@@ -17,7 +17,8 @@
     "test:smoke": "node --env-file-if-exists=.env tests/smoke.js",
     "test:concurrency": "node --env-file-if-exists=.env tests/stock-concurrency.js",
     "mock": "node mock/server.js",
-    "bench": "node --env-file-if-exists=.env runner/run.js"
+    "bench": "node --env-file-if-exists=.env runner/run.js",
+    "block": "node --env-file-if-exists=.env runner/block.js"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
