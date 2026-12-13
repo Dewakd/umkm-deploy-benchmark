@@ -242,6 +242,26 @@ Status run:
 - `REVIEW`: telemetri generator tidak lengkap di VM GCP, atau ada `dropped_iterations` saat runner tidak berjalan di VM GCP; putuskan dengan `decide`.
 - `VALID`: lainnya. Verdict PASS/FAIL memakai Tabel 3.9 (p95 ≤ 800 ms, error rate ≤ 0,1%, STR ≥ 99,9%).
 
+## Ops Agent pada VM (Subbab 3.3.4, Subbab Metrik dan Sumber Data)
+
+Dipasang pada VM-S, VM-M, VM-L, dan VM load generator:
+
+```bash
+bash deploy/vm/setup-ops-agent.sh
+```
+
+Skrip memasang Ops Agent bila belum ada, menyalin `deploy/vm/ops-agent-config.yaml` ke `/etc/google-cloud-ops-agent/config.yaml`, lalu me-restart agent. Konfigurasi menambahkan pipeline `backend` yang membaca log container Docker (`/var/lib/docker/containers/*/*-json.log`) dan mengirimkannya ke Cloud Logging; metrik CPU dan memori dikumpulkan oleh konfigurasi bawaan agent.
+
+Container backend di VM dijalankan dengan logging driver `json-file` (bawaan Docker) dan rotasi file:
+
+```bash
+docker run -d --name backend --restart unless-stopped \
+  --log-driver json-file --log-opt max-size=50m --log-opt max-file=5 \
+  -p 8080:8080 -e DATABASE_URL=... -e WORKERS=<1|2|4> -e DB_POOL_MAX=5 -e LOG_REQUESTS=1 <IMAGE>
+```
+
+Di Cloud Logging, baris application log dari VM berada pada `jsonPayload.log` (dibungkus format Docker), sedangkan dari Cloud Run langsung pada `jsonPayload`. Isi baris JSON-nya sama, termasuk `ts`, `type`, `route`, `status`, dan `run_id`.
+
 ## Kalibrasi pendahuluan (Subbab 3.5, Gambar 3.5)
 
 Isi bagian `calibration` di `experiment.json` beserta `deployments.vm-s.base_url` dan `deployments.vm-l.base_url`:

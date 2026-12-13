@@ -1,0 +1,16 @@
+logging:
+  receivers:
+    backend_container:
+      type: files
+      include_paths:
+        - /var/lib/docker/containers/*/*-json.log
+  processors:
+    backend_docker_json:
+      type: parse_json
+  service:
+    pipelines:
+      backend:
+        receivers:
+          - backend_container
+        processors:
+          - backend_docker_json
