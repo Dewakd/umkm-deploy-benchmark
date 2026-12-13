@@ -97,3 +97,20 @@ export async function acquireLock(file, label) {
   });
   return release;
 }
+
+export async function notify(cfg, { title, message, tags = [], priority = 3 }) {
+  const topic = cfg?.notify_topic;
+  if (!topic) return false;
+  const server = String(cfg.notify_server ?? 'https://ntfy.sh').replace(/\/$/, '');
+  try {
+    const r = await fetch(`${server}/${encodeURIComponent(topic)}`, {
+      method: 'POST',
+      body: message,
+      headers: { Title: title, Tags: tags.join(','), Priority: String(priority) },
+      signal: AbortSignal.timeout(5000),
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}

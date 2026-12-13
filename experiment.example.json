@@ -28,5 +28,6 @@
     "min_rps": 1.25,
     "duration": "3m",
     "max_rps": null
-  }
+  },
+  "notify_topic": ""
 }

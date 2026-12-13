@@ -1,7 +1,7 @@
 import { existsSync, rmSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ROOT, fail, parseCommand, toSeconds, readJson, writeJson, loadConfigFile, readResult, runDir, spawnRun, lockAlive, acquireLock, vuFormula, checkoutCartsNeeded } from './lib.js';
+import { ROOT, fail, parseCommand, toSeconds, readJson, writeJson, loadConfigFile, readResult, runDir, spawnRun, lockAlive, acquireLock, vuFormula, checkoutCartsNeeded, notify } from './lib.js';
 
 const COMMANDS = ['start', 'run', 'status', 'decide', 'delete'];
 const { command, args } = parseCommand(COMMANDS);
@@ -325,6 +325,7 @@ async function run() {
       const a = test.attempts.at(-1);
       console.log(`\n${a.run_id} berstatus REVIEW: ${a.review_reasons.join('; ')}`);
       console.log('Periksa telemetri generator dan backend, lalu putuskan: npm run calibrate -- decide --as VALID|FAIL|INVALID --reason "alasan"');
+      await notify(cfg, { title: `REVIEW: kalibrasi ${step.rps} RPS`, message: `${a.run_id}\n${a.review_reasons.join('; ')}\nRunner berhenti menunggu keputusan.`, tags: ['warning'], priority: 4 });
       exitCode = 3;
       break;
     }
@@ -339,10 +340,21 @@ async function run() {
       const a = test.attempts.at(-1);
       console.log(`\n${a.run_id} INVALID: ${a.invalid_reasons.join('; ')}`);
       console.log('Investigasi dan perbaiki penyebabnya (bila generator jenuh, tingkatkan kapasitas mesin load generator), lalu ulangi: npm run calibrate -- run');
+      await notify(cfg, { title: `INVALID: kalibrasi ${step.rps} RPS`, message: `${a.run_id}\n${a.invalid_reasons.join('; ')}\nRunner berhenti. Percobaan ${test.attempts.length} dari ${MAX_INVALID}.`, tags: ['rotating_light'], priority: 5 });
       exitCode = 3;
       break;
     }
-    if (test.status === 'UNRESOLVED') console.log(`\n${step.rps} RPS pada ${test.deployment} dinyatakan UNRESOLVED setelah ${MAX_INVALID} percobaan INVALID.`);
+    if (test.status === 'UNRESOLVED') {
+      console.log(`\n${step.rps} RPS pada ${test.deployment} dinyatakan UNRESOLVED setelah ${MAX_INVALID} percobaan INVALID.`);
+      await notify(cfg, { title: `UNRESOLVED: kalibrasi ${step.rps} RPS`, message: `${test.deployment}: ${MAX_INVALID} percobaan INVALID berturut-turut.`, tags: ['x'], priority: 4 });
+    }
+  }
+  if (state.status === 'DONE') {
+    const r = state.result;
+    await notify(cfg, { title: 'Kalibrasi selesai', message: `RPS final: Light ${r.rps.light}, Medium ${r.rps.medium}, Heavy ${r.rps.heavy}.`, tags: ['checkered_flag'], priority: 4 });
+  }
+  if (state.status === 'STOPPED') {
+    await notify(cfg, { title: 'Kalibrasi dihentikan', message: state.stop_reason, tags: ['no_entry'], priority: 5 });
   }
   release();
   printStatus(state);

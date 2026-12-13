@@ -262,6 +262,15 @@ docker run -d --name backend --restart unless-stopped \
 
 Di Cloud Logging, baris application log dari VM berada pada `jsonPayload.log` (dibungkus format Docker), sedangkan dari Cloud Run langsung pada `jsonPayload`. Isi baris JSON-nya sama, termasuk `ts`, `type`, `route`, `status`, dan `run_id`.
 
+## Notifikasi ke HP (ntfy)
+
+1. Buat nama topik acak: `echo "skripsi-$(openssl rand -hex 8)"`.
+2. Pasang aplikasi ntfy di HP, lalu subscribe ke topik tersebut.
+3. Isi `"notify_topic"` di `experiment.json` dengan nama topik itu.
+4. Uji: `npm run notify-test`.
+
+Runner mengirim notifikasi saat run INVALID atau REVIEW (runner berhenti), kondisi UNRESOLVED, satu blok selesai, satu fase selesai, serta saat kalibrasi selesai atau dihentikan. Isi notifikasi hanya Run ID dan status, tanpa alamat atau kredensial. Kosongkan `notify_topic` untuk mematikan notifikasi.
+
 ## Kalibrasi pendahuluan (Subbab 3.5, Gambar 3.5)
 
 Isi bagian `calibration` di `experiment.json` beserta `deployments.vm-s.base_url` dan `deployments.vm-l.base_url`:

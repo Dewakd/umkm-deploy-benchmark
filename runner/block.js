@@ -3,7 +3,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { prng } from '../database/lib/common.js';
-import { ROOT, fail, parseCommand, toSeconds, readJson, writeJson, loadConfigFile, readResult, spawnRun, lockAlive, acquireLock, vuFormula, checkoutCartsNeeded } from './lib.js';
+import { ROOT, fail, parseCommand, toSeconds, readJson, writeJson, loadConfigFile, readResult, spawnRun, lockAlive, acquireLock, vuFormula, checkoutCartsNeeded, notify } from './lib.js';
 
 const COMMANDS = ['plan', 'run', 'status', 'decide', 'delete'];
 const { command, args } = parseCommand(COMMANDS);
@@ -233,6 +233,9 @@ async function runPhase() {
     const entry = state.entries.find((e) => !FINAL.includes(e.status));
     if (!entry) {
       console.log(`\nSemua slot ${state.phase} selesai.`);
+      const valid = state.entries.filter((e) => e.status === 'VALID').length;
+      const unresolved = state.entries.filter((e) => e.status === 'UNRESOLVED').length;
+      await notify(cfg, { title: `Fase ${state.phase} selesai`, message: `${valid}/${state.entries.length} slot VALID, ${unresolved} kondisi UNRESOLVED.`, tags: ['checkered_flag'], priority: 4 });
       break;
     }
     if (entry.block > untilBlock) {
@@ -243,6 +246,7 @@ async function runPhase() {
       const a = entry.attempts.at(-1);
       console.log(`\n${a.run_id} berstatus REVIEW: ${a.review_reasons.join('; ')}`);
       console.log(`Periksa hasilnya, lalu putuskan: npm run block -- decide --phase ${state.phase} --as VALID|FAIL|INVALID --reason "alasan"`);
+      await notify(cfg, { title: `REVIEW: ${state.phase} blok ${entry.block}`, message: `${a.run_id}\n${a.review_reasons.join('; ')}\nRunner berhenti menunggu keputusan.`, tags: ['warning'], priority: 4 });
       exitCode = 3;
       break;
     }
@@ -258,11 +262,19 @@ async function runPhase() {
     if (entry.status === 'INVALID') {
       console.log(`\n${attempt.run_id} INVALID: ${attempt.invalid_reasons.join('; ')}`);
       console.log(`Investigasi dan perbaiki penyebabnya, lalu ulangi: npm run block -- run --phase ${state.phase}`);
+      await notify(cfg, { title: `INVALID: ${state.phase} blok ${entry.block}`, message: `${attempt.run_id}\n${attempt.invalid_reasons.join('; ')}\nRunner berhenti. Percobaan ${entry.attempts.length} dari ${state.max_invalid}.`, tags: ['rotating_light'], priority: 5 });
       exitCode = 3;
       break;
     }
     if (entry.status === 'UNRESOLVED') {
       console.log(`\n${entry.key} dinyatakan UNRESOLVED setelah ${state.max_invalid} percobaan INVALID. Slot berikutnya untuk kondisi ini dilewati.`);
+      await notify(cfg, { title: `UNRESOLVED: ${entry.key}`, message: `${state.phase} blok ${entry.block}: ${state.max_invalid} percobaan INVALID berturut-turut. Runner melanjutkan ke slot berikutnya.`, tags: ['x'], priority: 4 });
+    }
+    const blockEntries = state.entries.filter((e) => e.block === entry.block);
+    if (blockEntries.every((e) => FINAL.includes(e.status))) {
+      const valid = blockEntries.filter((e) => e.status === 'VALID');
+      const pass = valid.filter((e) => e.verdict === 'PASS').length;
+      await notify(cfg, { title: `Blok ${entry.block}/${state.blocks} ${state.phase} selesai`, message: `${valid.length}/${blockEntries.length} VALID, ${pass} PASS.`, tags: ['white_check_mark'], priority: 3 });
     }
   }
   release();
