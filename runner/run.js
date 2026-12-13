@@ -5,6 +5,7 @@ import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from '../database/lib/common.js';
 import { PEAK_FACTOR, vuFormula, checkoutCartsNeeded } from './lib.js';
+import { detectGenerator, collectGeneratorTelemetry, evaluateGenerator, decide } from './telemetry.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = parseArgs();
@@ -29,6 +30,8 @@ const cfg = {
   instanceCountCmd: opt('instance-count-cmd', 'INSTANCE_COUNT_CMD', ''),
   zeroWaitTimeoutS: Number(opt('zero-wait-timeout', 'ZERO_WAIT_TIMEOUT_S', 1800)),
   rawMetrics: String(opt('raw-metrics', 'RAW_METRICS', '1')) !== '0',
+  generatorMonitoring: String(opt('generator-monitoring', 'GENERATOR_MONITORING', 'auto')),
+  telemetryWaitS: Number(opt('telemetry-wait', 'TELEMETRY_WAIT_S', 300)),
 };
 
 cfg.preVus = cfg.preVus === null ? vuFormula(cfg.rps * (PEAK_FACTOR[cfg.pattern] ?? 1)) : Number(cfg.preVus);
@@ -208,8 +211,24 @@ async function main() {
     dropped_iterations: summary.dropped_iterations,
     vus_max: summary.vus_max,
   };
-  if (summary.dropped_iterations > 0) result.review_reasons.push(`dropped_iterations=${summary.dropped_iterations}: periksa apakah berasal dari generator atau backend`);
-  if (result.review_reasons.length) result.status = 'REVIEW';
+  const generator = cfg.generatorMonitoring === 'off' ? null : await detectGenerator();
+  let genEval = { available: false, reason: cfg.generatorMonitoring === 'off' ? 'pemantauan_generator_dimatikan' : 'generator_bukan_vm_gcp' };
+  if (generator) {
+    log('telemetri_generator', { instance: generator.instance_name, zone: generator.zone });
+    const t = await collectGeneratorTelemetry(generator, meta.window_start, meta.window_end, { waitS: cfg.telemetryWaitS, log });
+    genEval = evaluateGenerator(t.last, t.need);
+    if (!genEval.available && t.error) genEval.reason = `${genEval.reason}; ${t.error}`;
+    await writeFile(join(runDir, 'generator-telemetry.json'), JSON.stringify({ generator, window_start: meta.window_start, window_end: meta.window_end, evaluation: genEval, series: t.last }, null, 2));
+  }
+  meta.generator = generator;
+  result.generator = genEval;
+  const decision = decide({ dropped: summary.dropped_iterations, generator: genEval, monitored: Boolean(generator) });
+  if (decision.status === 'INVALID') return invalid(decision.reason);
+  if (decision.status === 'REVIEW') {
+    result.review_reasons.push(decision.reason);
+    result.status = 'REVIEW';
+  }
+  if (decision.note) result.notes = [decision.note];
 
   const checks = {
     p95: summary.latency_ms.p95 <= CRITERIA.p95_ms,
@@ -218,7 +237,8 @@ async function main() {
   };
   result.criteria = CRITERIA;
   result.checks = checks;
-  result.verdict = checks.p95 && checks.error_rate && checks.str ? 'PASS' : 'FAIL';
+  checks.dropped_iterations = !decision.forceFail;
+  result.verdict = checks.p95 && checks.error_rate && checks.str && checks.dropped_iterations ? 'PASS' : 'FAIL';
   await finish();
 }
 

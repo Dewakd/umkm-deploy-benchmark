@@ -229,13 +229,18 @@ Urutan otomatis: reset baseline → verifikasi baseline → health check → (Cl
 | `--pre-vus` / `--max-vus` | ⌈RPS puncak × 10⌉ | Kapasitas eksekusi k6 (Persamaan 3.1) |
 | `--instance-count-cmd` | kosong | Perintah yang mencetak jumlah instance Cloud Run |
 | `--raw-metrics` | `1` | `0` untuk tidak menyimpan metrik mentah k6 |
+| `--generator-monitoring` | `auto` | `auto` membaca CPU/memori generator dari Cloud Monitoring bila runner berjalan di VM GCP; `off` untuk mematikan |
+| `--telemetry-wait` | `300` | Batas tunggu (detik) data Ops Agent masuk ke Cloud Monitoring |
 
-Hasil tersimpan di `data/runs/<RUN_ID>/`: `meta.json` (konfigurasi, versi, observation window), `k6-summary.json`, `k6-raw.json.gz`, `baseline-verify.json`, `postrun-verify.json`, log setiap tahap, dan `result.json`.
+Hasil tersimpan di `data/runs/<RUN_ID>/`: `meta.json` (konfigurasi, versi, observation window), `k6-summary.json`, `k6-raw.json.gz`, `baseline-verify.json`, `postrun-verify.json`, `generator-telemetry.json` (hanya di VM GCP), log setiap tahap, dan `result.json`.
+
+Kejenuhan load generator (Subbab 3.3.4) dibaca dari metrik Ops Agent `agent.googleapis.com/cpu/utilization` (100 − idle) dan `agent.googleapis.com/memory/percent_used` (state `used`), rata-rata per menit selama observation window. Syarat VM load generator: Ops Agent terpasang, service account memiliki peran `roles/monitoring.viewer`, dan access scope `cloud-platform`.
 
 Status run:
-- `INVALID`: reset/verifikasi baseline gagal, health check gagal, cart checkout kurang, instance tidak kembali ke nol, atau k6 berhenti tidak normal.
-- `REVIEW`: ada `dropped_iterations`; putuskan INVALID bila generator jenuh (CPU > 80% atau memori > 90%), selain itu FAIL karena berasal dari backend.
-- `VALID`: lainnya. Verdict PASS/FAIL memakai Tabel 3.8 (p95 ≤ 800 ms, error rate ≤ 0,1%, STR ≥ 99,9%).
+- `INVALID`: reset/verifikasi baseline gagal, health check gagal, cart checkout kurang, instance tidak kembali ke nol, k6 berhenti tidak normal, atau generator jenuh (CPU > 80% atau memori > 90% pada salah satu menit).
+- `VALID` dengan verdict `FAIL`: ada `dropped_iterations` tanpa kejenuhan generator (berasal dari backend).
+- `REVIEW`: telemetri generator tidak lengkap di VM GCP, atau ada `dropped_iterations` saat runner tidak berjalan di VM GCP; putuskan dengan `decide`.
+- `VALID`: lainnya. Verdict PASS/FAIL memakai Tabel 3.9 (p95 ≤ 800 ms, error rate ≤ 0,1%, STR ≥ 99,9%).
 
 ## Kalibrasi pendahuluan (Subbab 3.5, Gambar 3.5)
 
