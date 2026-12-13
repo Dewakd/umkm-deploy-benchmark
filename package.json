@@ -18,7 +18,8 @@
     "test:concurrency": "node --env-file-if-exists=.env tests/stock-concurrency.js",
     "mock": "node mock/server.js",
     "bench": "node --env-file-if-exists=.env runner/run.js",
-    "block": "node --env-file-if-exists=.env runner/block.js"
+    "block": "node --env-file-if-exists=.env runner/block.js",
+    "calibrate": "node --env-file-if-exists=.env runner/calibrate.js"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

@@ -2,14 +2,33 @@
   "duration": "10m",
   "checkout_carts": 5000,
   "dataset_seed": 20261123,
-  "pre_vus": 50,
-  "max_vus": 500,
   "zero_wait_timeout_s": 1800,
-  "rps": { "light": 10, "medium": 10, "heavy": 10 },
+  "rps": {
+    "light": 10,
+    "medium": 10,
+    "heavy": 10
+  },
   "deployments": {
-    "vm-s": { "base_url": "http://localhost:8080" },
-    "vm-m": { "base_url": "http://localhost:8080" },
-    "vm-l": { "base_url": "http://localhost:8080" },
-    "cloudrun": { "base_url": "http://localhost:8080", "instance_count_cmd": "" }
+    "vm-s": {
+      "base_url": "http://localhost:8080"
+    },
+    "vm-m": {
+      "base_url": "http://localhost:8080"
+    },
+    "vm-l": {
+      "base_url": "http://localhost:8080"
+    },
+    "cloudrun": {
+      "base_url": "http://localhost:8080",
+      "instance_count_cmd": ""
+    }
+  },
+  "calibration": {
+    "start_rps": 10,
+    "factor": 2,
+    "min_rps": 1.25,
+    "duration": "3m",
+    "max_rps": null,
+    "checkout_carts": 5000
   }
 }

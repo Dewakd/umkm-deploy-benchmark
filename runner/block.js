@@ -1,51 +1,22 @@
-import { spawn } from 'node:child_process';
 import { randomInt } from 'node:crypto';
-import { existsSync, unlinkSync, rmSync } from 'node:fs';
-import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
-import { dirname, resolve, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { parseArgs, prng } from '../database/lib/common.js';
+import { existsSync, rmSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { prng } from '../database/lib/common.js';
+import { ROOT, TX_SHARE, fail, parseCommand, toSeconds, readJson, writeJson, loadConfigFile, readResult, spawnRun, lockAlive, acquireLock, vuFormula } from './lib.js';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const COMMANDS = ['plan', 'run', 'status', 'decide', 'delete'];
-const argv = process.argv.slice(2);
-const commandIndex = argv.findIndex((a) => COMMANDS.includes(a));
-const command = argv[commandIndex];
-const args = parseArgs(argv.filter((_, i) => i !== commandIndex));
+const { command, args } = parseCommand(COMMANDS);
 
 const DEPLOYMENTS = ['vm-s', 'vm-m', 'vm-l', 'cloudrun'];
 const VMS = ['vm-s', 'vm-m', 'vm-l'];
 const WORKLOADS = ['light', 'medium', 'heavy'];
-const TX_SHARE = { light: 0.1, medium: 0.2, heavy: 0.5 };
 const BLOCKS = 5;
 const MAX_INVALID = 3;
 const FINAL = ['VALID', 'UNRESOLVED', 'SKIPPED'];
 
-function fail(msg) {
-  console.error(msg);
-  process.exit(1);
-}
-
-function toSeconds(d) {
-  const m = String(d).match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
-  if (!m || (!m[1] && !m[2] && !m[3])) fail(`duration tidak valid: ${d}`);
-  return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
-}
-
-async function readJson(path) {
-  return JSON.parse(await readFile(path, 'utf8'));
-}
-
-async function writeJson(path, data) {
-  const tmp = `${path}.tmp`;
-  await writeFile(tmp, JSON.stringify(data, null, 2));
-  await rename(tmp, path);
-}
-
 async function loadConfig() {
-  const path = resolve(ROOT, String(args.config ?? 'experiment.json'));
-  if (!existsSync(path)) fail(`File konfigurasi tidak ditemukan: ${path}. Salin experiment.example.json menjadi experiment.json lalu isi.`);
-  const cfg = await readJson(path);
+  const { path, cfg } = await loadConfigFile(args.config);
   for (const w of WORKLOADS) if (!(Number(cfg.rps?.[w]) > 0)) fail(`rps.${w} belum diisi di ${path}`);
   if (!cfg.duration) fail(`duration belum diisi di ${path}`);
   if (!(Number(cfg.checkout_carts) > 0)) fail(`checkout_carts belum diisi di ${path}`);
@@ -133,8 +104,7 @@ async function plan() {
       duration: cfg.duration,
       checkout_carts: Number(cfg.checkout_carts),
       dataset_seed: cfg.dataset_seed ?? null,
-      pre_vus: cfg.pre_vus ?? null,
-      max_vus: cfg.max_vus ?? null,
+      vus: vuFormula(2 * Number(cfg.rps.heavy)),
       rps: cfg.rps,
     },
     entries,
@@ -142,6 +112,7 @@ async function plan() {
   await mkdir(phaseDir(phase), { recursive: true });
   await writeJson(stateFile(phase), state);
   console.log(`Rencana ${phase} dibuat dengan seed ${seed}: ${entries.length} slot (${BLOCKS} blok x ${conditions.length} kondisi).`);
+  console.log(`VU = ${state.frozen.vus} (Persamaan 3.1 dengan R = 2 x RPS Heavy ${cfg.rps.heavy})`);
   printTable(state);
 }
 
@@ -160,7 +131,7 @@ function applyOutcome(state, entry, attempt) {
   if (attempt.final === 'VALID') {
     entry.status = 'VALID';
     entry.run_id = attempt.run_id;
-    entry.verdict = attempt.verdict ?? null;
+    entry.verdict = attempt.decision?.verdict ?? attempt.verdict ?? null;
     return;
   }
   if (attempt.final === 'REVIEW') {
@@ -178,9 +149,8 @@ function applyOutcome(state, entry, attempt) {
 }
 
 async function ingest(attempt) {
-  const file = join(ROOT, 'data', 'runs', attempt.run_id, 'result.json');
-  if (!existsSync(file)) return false;
-  const r = await readJson(file);
+  const r = await readResult(attempt.run_id);
+  if (!r) return false;
   attempt.status = r.status;
   attempt.final = r.status;
   attempt.verdict = r.verdict ?? null;
@@ -188,14 +158,6 @@ async function ingest(attempt) {
   attempt.review_reasons = r.review_reasons ?? [];
   attempt.finished_at = new Date().toISOString();
   return true;
-}
-
-function spawnRun(runArgs) {
-  return new Promise((res) => {
-    const child = spawn(process.execPath, ['runner/run.js', ...runArgs], { cwd: ROOT, env: process.env, stdio: 'inherit' });
-    child.on('error', () => res(-1));
-    child.on('close', (code) => res(code));
-  });
 }
 
 async function execute(state, entry, cfg) {
@@ -217,8 +179,7 @@ async function execute(state, entry, cfg) {
     '--checkout-carts', String(f.checkout_carts),
   ];
   if (f.dataset_seed !== null) runArgs.push('--seed', String(f.dataset_seed));
-  if (f.pre_vus !== null) runArgs.push('--pre-vus', String(f.pre_vus));
-  if (f.max_vus !== null) runArgs.push('--max-vus', String(f.max_vus));
+  runArgs.push('--pre-vus', String(f.vus), '--max-vus', String(f.vus));
   if (dep.instance_count_cmd) runArgs.push('--instance-count-cmd', dep.instance_count_cmd);
   if (cfg.zero_wait_timeout_s) runArgs.push('--zero-wait-timeout', String(cfg.zero_wait_timeout_s));
   if (cfg.k6) runArgs.push('--k6', cfg.k6);
@@ -257,34 +218,10 @@ async function recover(state) {
   await writeJson(stateFile(state.phase), state);
 }
 
-async function acquireLock(phase) {
-  const file = join(phaseDir(phase), 'runner.lock');
-  if (existsSync(file)) {
-    const pid = Number(await readFile(file, 'utf8'));
-    let alive = false;
-    try {
-      process.kill(pid, 0);
-      alive = true;
-    } catch {}
-    if (alive) fail(`Runner ${phase} masih berjalan (pid ${pid}).`);
-  }
-  await writeFile(file, String(process.pid));
-  const release = () => {
-    try {
-      unlinkSync(file);
-    } catch {}
-  };
-  return release;
-}
-
 async function runPhase() {
   const state = await loadState();
   const { cfg } = await loadConfig();
-  const release = await acquireLock(state.phase);
-  process.on('SIGINT', () => {
-    release();
-    process.exit(130);
-  });
+  const release = await acquireLock(join(phaseDir(state.phase), 'runner.lock'), state.phase);
   await recover(state);
 
   const untilBlock = args['until-block'] !== undefined ? Number(args['until-block']) : state.blocks;
@@ -305,7 +242,7 @@ async function runPhase() {
     if (entry.status === 'REVIEW') {
       const a = entry.attempts.at(-1);
       console.log(`\n${a.run_id} berstatus REVIEW: ${a.review_reasons.join('; ')}`);
-      console.log(`Periksa hasilnya, lalu putuskan: npm run block -- decide --phase ${state.phase} --as VALID|INVALID --reason "alasan"`);
+      console.log(`Periksa hasilnya, lalu putuskan: npm run block -- decide --phase ${state.phase} --as VALID|FAIL|INVALID --reason "alasan"`);
       exitCode = 3;
       break;
     }
@@ -336,13 +273,13 @@ async function runPhase() {
 async function decide() {
   const state = await loadState();
   const as = String(args.as ?? '').toUpperCase();
-  if (!['VALID', 'INVALID'].includes(as)) fail('--as wajib VALID atau INVALID');
+  if (!['VALID', 'FAIL', 'INVALID'].includes(as)) fail('--as wajib VALID, FAIL, atau INVALID');
   if (typeof args.reason !== 'string' || !args.reason.trim()) fail('--reason wajib diisi');
   const entry = state.entries.find((e) => e.status === 'REVIEW');
   if (!entry) fail(`Tidak ada slot berstatus REVIEW di ${state.phase}.`);
   const attempt = entry.attempts.at(-1);
-  attempt.final = as;
-  attempt.decision = { as, reason: args.reason.trim(), decided_at: new Date().toISOString() };
+  attempt.final = as === 'INVALID' ? 'INVALID' : 'VALID';
+  attempt.decision = { as, verdict: as === 'FAIL' ? 'FAIL' : as === 'VALID' ? attempt.verdict : null, reason: args.reason.trim(), decided_at: new Date().toISOString() };
   await writeJson(join(ROOT, 'data', 'runs', attempt.run_id, 'decision.json'), { run_id: attempt.run_id, ...attempt.decision });
   applyOutcome(state, entry, attempt);
   await writeJson(stateFile(state.phase), state);
@@ -378,14 +315,8 @@ async function remove() {
   const state = await loadState();
   if (args.seed === undefined || args.seed === true) fail(`--seed wajib diisi sebagai konfirmasi. Lihat seed dengan: npm run block -- status --phase ${state.phase}`);
   if (Number(args.seed) >>> 0 !== state.seed) fail(`Seed tidak cocok. Seed rencana ${state.phase} adalah ${state.seed}.`);
-  const lock = join(phaseDir(state.phase), 'runner.lock');
-  if (existsSync(lock)) {
-    const pid = Number(await readFile(lock, 'utf8'));
-    try {
-      process.kill(pid, 0);
-      fail(`Runner ${state.phase} masih berjalan (pid ${pid}). Hentikan dulu.`);
-    } catch {}
-  }
+  const pid = await lockAlive(join(phaseDir(state.phase), 'runner.lock'));
+  if (pid) fail(`Runner ${state.phase} masih berjalan (pid ${pid}). Hentikan dulu.`);
   const runIds = state.entries.flatMap((e) => e.attempts.map((a) => a.run_id));
   if (runIds.length > 0 && args.force !== true) {
     fail(`Rencana ${state.phase} sudah memiliki ${runIds.length} run. Penghapusan ditolak. Gunakan --force untuk menghapus rencana beserta seluruh run-nya.`);
@@ -397,7 +328,7 @@ async function remove() {
 
 async function status() {
   const state = await loadState();
-  console.log(`Fase ${state.phase} | seed ${state.seed} | dibuat ${state.created_at}`);
+  console.log(`Fase ${state.phase} | seed ${state.seed} | VU ${state.frozen.vus} | dibuat ${state.created_at}`);
   printTable(state);
 }
 

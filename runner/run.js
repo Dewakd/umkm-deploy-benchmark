@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile, access } from 'node:fs/promises';
 import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from '../database/lib/common.js';
+import { PEAK_FACTOR, vuFormula } from './lib.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = parseArgs();
@@ -21,13 +22,16 @@ const cfg = {
   baseUrl: String(opt('base-url', 'BASE_URL', 'http://localhost:8080')).replace(/\/$/, ''),
   seed: Number(opt('seed', 'SEED', 20261123)),
   checkoutCarts: Number(opt('checkout-carts', 'CHECKOUT_CARTS', 5000)),
-  preVus: Number(opt('pre-vus', 'PRE_VUS', 50)),
-  maxVus: Number(opt('max-vus', 'MAX_VUS', 500)),
+  preVus: opt('pre-vus', 'PRE_VUS', null),
+  maxVus: opt('max-vus', 'MAX_VUS', null),
   k6: String(opt('k6', 'K6_BIN', 'k6')),
   instanceCountCmd: opt('instance-count-cmd', 'INSTANCE_COUNT_CMD', ''),
   zeroWaitTimeoutS: Number(opt('zero-wait-timeout', 'ZERO_WAIT_TIMEOUT_S', 1800)),
   rawMetrics: String(opt('raw-metrics', 'RAW_METRICS', '1')) !== '0',
 };
+
+cfg.preVus = cfg.preVus === null ? vuFormula(cfg.rps * (PEAK_FACTOR[cfg.pattern] ?? 1)) : Number(cfg.preVus);
+cfg.maxVus = cfg.maxVus === null ? cfg.preVus : Number(cfg.maxVus);
 
 if (!TX_SHARE[cfg.workload]) throw new Error(`WORKLOAD tidak dikenal: ${cfg.workload}`);
 if (!['steady', 'rampup', 'spike'].includes(cfg.pattern)) throw new Error(`PATTERN tidak dikenal: ${cfg.pattern}`);
@@ -202,7 +206,6 @@ async function main() {
     vus_max: summary.vus_max,
   };
   if (summary.dropped_iterations > 0) result.review_reasons.push(`dropped_iterations=${summary.dropped_iterations}: periksa apakah berasal dari generator atau backend`);
-  if (summary.vus_max >= cfg.maxVus) result.review_reasons.push('vus_max mencapai MAX_VUS');
   if (result.review_reasons.length) result.status = 'REVIEW';
 
   const checks = {

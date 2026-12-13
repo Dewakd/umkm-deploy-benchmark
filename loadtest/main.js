@@ -9,9 +9,12 @@ const RPS = Number(__ENV.RPS || 10);
 const DURATION = __ENV.DURATION || '3m';
 const RUN_ID = __ENV.RUN_ID || 'LOCAL';
 const SEED = Number(__ENV.SEED || 20261123) >>> 0;
-const PRE_VUS = Number(__ENV.PRE_VUS || 50);
-const MAX_VUS = Number(__ENV.MAX_VUS || 500);
 const TIMEOUT = __ENV.TIMEOUT || '10s';
+const PEAK_FACTOR = { steady: 1, rampup: 1.5, spike: 2 };
+const TIMEOUT_S = /ms$/.test(TIMEOUT) ? parseFloat(TIMEOUT) / 1000 : parseFloat(TIMEOUT);
+const VU_FORMULA = Math.max(1, Math.ceil(RPS * (PEAK_FACTOR[PATTERN] || 1) * TIMEOUT_S - 1e-9));
+const PRE_VUS = Number(__ENV.PRE_VUS || VU_FORMULA);
+const MAX_VUS = Number(__ENV.MAX_VUS || PRE_VUS);
 const SUMMARY_FILE = __ENV.SUMMARY_FILE || '';
 
 http.setResponseCallback(http.expectedStatuses({ min: 200, max: 299 }));

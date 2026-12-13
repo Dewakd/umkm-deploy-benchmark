@@ -151,7 +151,7 @@ npm run db:reset
 | `DURATION` | `3m` | Durasi pengamatan |
 | `RUN_ID` | `LOCAL` | Dikirim sebagai header `X-Run-Id` |
 | `SEED` | `20261123` | Seed urutan endpoint dan identifier |
-| `PRE_VUS` / `MAX_VUS` | `50` / `500` | Kapasitas eksekusi k6 |
+| `PRE_VUS` / `MAX_VUS` | ⌈RPS puncak × 10⌉ | Kapasitas eksekusi k6 (Persamaan 3.1); RPS puncak = RPS × 1 (steady), 1,5 (rampup), 2 (spike) |
 | `TIMEOUT` | `10s` | HTTP timeout per request |
 | `MANIFEST` | `../data/manifest/baseline.json` | Daftar ID hasil seed |
 | `SUMMARY_FILE` | kosong | Simpan ringkasan run ke file JSON |
@@ -191,11 +191,11 @@ k6 run -e BASE_URL=http://localhost:8090 -e RPS=10 -e DURATION=3m -e RUN_ID=READ
 Pilot generator check (distribusi Heavy, pola spike sampai 2 × RPS Heavy, dengan penundaan buatan):
 
 ```bash
-MOCK_WORKERS=2 MOCK_DELAY_MS=200 MOCK_DELAY_JITTER_MS=100 npm run mock
-k6 run -e BASE_URL=http://localhost:8090 -e WORKLOAD=heavy -e PATTERN=spike -e RPS=<RPS_HEAVY> -e DURATION=10m -e PRE_VUS=<n> -e MAX_VUS=<n> -e RUN_ID=PILOT loadtest/main.js
+MOCK_WORKERS=2 MOCK_DELAY_MS=800 MOCK_DELAY_JITTER_MS=0 npm run mock
+k6 run -e BASE_URL=http://localhost:8090 -e WORKLOAD=heavy -e PATTERN=spike -e RPS=<RPS_HEAVY> -e DURATION=10m -e RUN_ID=PILOT loadtest/main.js
 ```
 
-Generator dinyatakan siap bila target beban tercapai, `dropped_iterations` = 0, `vus_max` di bawah `MAX_VUS`, serta CPU dan memori generator tidak jenuh. Bila ada `dropped_iterations`, naikkan `PRE_VUS`/`MAX_VUS` lalu ulangi.
+Penundaan 800 ms sesuai batas p95. VU otomatis ⌈2 × RPS Heavy × 10⌉ karena pola spike. Generator dinyatakan siap bila target beban tercapai, `dropped_iterations` = 0, CPU generator ≤ 80% dan memori ≤ 90%. Bila generator jenuh, tingkatkan kapasitas mesin generator lalu ulangi.
 
 Keberhasilan request dihitung dari status HTTP 200–299 (`http.expectedStatuses`). Redirect tidak diikuti (`maxRedirects: 0`) sehingga status 3xx dihitung gagal.
 
@@ -217,7 +217,7 @@ Urutan otomatis: reset baseline → verifikasi baseline → health check → (Cl
 | `--base-url` | `http://localhost:8080` | Alamat backend |
 | `--run-id` | otomatis | `<deployment>-<workload>-<pattern>-<waktu>` |
 | `--checkout-carts` | `5000` | Jumlah cart checkout pada dataset |
-| `--pre-vus` / `--max-vus` | `50` / `500` | Kapasitas eksekusi k6 |
+| `--pre-vus` / `--max-vus` | ⌈RPS puncak × 10⌉ | Kapasitas eksekusi k6 (Persamaan 3.1) |
 | `--instance-count-cmd` | kosong | Perintah yang mencetak jumlah instance Cloud Run |
 | `--raw-metrics` | `1` | `0` untuk tidak menyimpan metrik mentah k6 |
 
@@ -225,8 +225,42 @@ Hasil tersimpan di `data/runs/<RUN_ID>/`: `meta.json` (konfigurasi, versi, obser
 
 Status run:
 - `INVALID`: reset/verifikasi baseline gagal, health check gagal, cart checkout kurang, instance tidak kembali ke nol, atau k6 berhenti tidak normal.
-- `REVIEW`: ada `dropped_iterations` atau `vus_max` mencapai `MAX_VUS`; perlu diperiksa apakah berasal dari generator atau backend.
+- `REVIEW`: ada `dropped_iterations`; putuskan INVALID bila generator jenuh (CPU > 80% atau memori > 90%), selain itu FAIL karena berasal dari backend.
 - `VALID`: lainnya. Verdict PASS/FAIL memakai Tabel 3.8 (p95 ≤ 800 ms, error rate ≤ 0,1%, STR ≥ 99,9%).
+
+## Kalibrasi pendahuluan (Subbab 3.5, Gambar 3.5)
+
+Isi bagian `calibration` di `experiment.json` beserta `deployments.vm-s.base_url` dan `deployments.vm-l.base_url`:
+
+| Kunci | Default | Keterangan |
+|---|---|---|
+| `start_rps` | `10` | Kandidat awal R0 |
+| `factor` | `2` | Faktor geometris q |
+| `min_rps` | `1.25` | Batas minimum downward fallback |
+| `duration` | `3m` | Durasi setiap run kalibrasi |
+| `max_rps` | `null` | Batas atas opsional; melewatinya dicatat sebagai keterbatasan pengukuran |
+| `checkout_carts` | `5000` | Cart minimum provisional dataset; dinaikkan otomatis bila kandidat membutuhkan lebih |
+
+```bash
+npm run calibrate -- start
+npm run calibrate -- run
+npm run calibrate -- status
+npm run calibrate -- decide --as FAIL --reason "dropped_iterations berasal dari backend"
+npm run calibrate -- delete
+npm run calibrate -- delete --force
+```
+
+Alur otomatis:
+- Initial search: 10, 20, 40, 80, ... RPS dengan workload Heavy selama 3 menit, diuji berurutan pada VM-S lalu VM-L dengan reset baseline sebelum setiap run.
+- VM-L PASS: kandidat layak, lanjut ke RPS × 2.
+- VM-L FAIL valid sebelum ada kandidat layak: downward fallback (RPS ÷ 2) sampai 1,25 RPS; FAIL pada 1,25 RPS menghentikan kalibrasi.
+- VM-L FAIL valid setelah ada kandidat layak: confirmation run pada VM-L sampai terkumpul 5 run VALID. PASS ≤ 3 menjadi confirmed first-failure boundary; PASS ≥ 4 berarti kandidat lolos dan pencarian berlanjut.
+- Run INVALID menghentikan runner untuk investigasi; `run` berikutnya mengulang uji yang sama. Tiga INVALID berturut-turut menjadi UNRESOLVED: pada VM-L sebelum ada kandidat layak kalibrasi dihentikan, setelahnya dicatat sebagai keterbatasan pengukuran. UNRESOLVED pada VM-S hanya dicatat.
+- Run REVIEW diputuskan dengan `decide`: `VALID` memakai verdict hasil pengukuran, `FAIL` untuk keterbatasan backend, `INVALID` untuk keterbatasan generator.
+- Himpunan F berisi kandidat yang lolos pada VM-L di bawah boundary. Bila kurang dari tiga, local grid refinement menguji titik tengah geometris √(Ra × Rb) dibulatkan 0,01 RPS pada interval terlebar.
+- RPS Light, Medium, Heavy dipilih dengan Persamaan 3.4–3.9 dan ditampilkan pada akhir `status`; salin ke `rps` di `experiment.json`.
+
+Hasil: `data/calibration/state.json`, `data/calibration/calibration-log.csv` (calibration log), dan folder setiap run di `data/runs/cal-*`.
 
 ## Runner blok acak (Subbab 3.6.2, 3.6.4, 3.7.3, Gambar 3.6)
 
@@ -241,7 +275,6 @@ cp experiment.example.json experiment.json
 | `duration` | Durasi tiap run (`10m`) |
 | `checkout_carts` | Jumlah cart checkout pada dataset beku, harus cukup untuk RPS tertinggi |
 | `dataset_seed` | Seed dataset |
-| `pre_vus` / `max_vus` | Kapasitas eksekusi k6 hasil pilot generator check |
 | `zero_wait_timeout_s` | Batas tunggu instance Cloud Run kembali ke nol |
 | `rps.light/medium/heavy` | Target RPS per workload hasil kalibrasi |
 | `deployments.<nama>.base_url` | Alamat `vm-s`, `vm-m`, `vm-l`, `cloudrun` |
@@ -268,7 +301,7 @@ npm run block -- run --phase steady
 npm run block -- run --phase steady --until-block 1
 npm run block -- status --phase steady
 npm run block -- status --phase steady --block 2
-npm run block -- decide --phase steady --as VALID --reason "dropped_iterations berasal dari backend"
+npm run block -- decide --phase steady --as FAIL --reason "dropped_iterations berasal dari backend"
 ```
 
 Menghapus rencana (seed wajib diisi sebagai konfirmasi):
@@ -284,9 +317,9 @@ Perilaku runner:
 - Slot dijalankan berurutan sesuai rencana; setiap slot memanggil `runner/run.js`.
 - Run `INVALID`: runner berhenti agar penyebab diinvestigasi dan diperbaiki; perintah `run` berikutnya mengulang slot yang sama dengan Run ID baru.
 - Tiga percobaan INVALID berturut-turut pada satu slot: slot menjadi `UNRESOLVED` dan slot kondisi yang sama pada blok berikutnya menjadi `SKIPPED`.
-- Run `REVIEW`: runner berhenti sampai diputuskan `VALID` atau `INVALID` dengan `decide`; keputusan disimpan di `data/runs/<RUN_ID>/decision.json`.
+- Run `REVIEW`: runner berhenti sampai diputuskan dengan `decide`: `VALID` (verdict hasil pengukuran), `FAIL` (valid, keterbatasan backend), atau `INVALID` (keterbatasan generator); keputusan disimpan di `data/runs/<RUN_ID>/decision.json`.
 - Run yang terputus (laptop mati, Ctrl+C) dicatat INVALID `run_terputus` saat runner dijalankan lagi.
-- `RPS`, durasi, cart, dan kapasitas k6 dibekukan saat rencana dibuat; alamat deployment dibaca dari `experiment.json` setiap run.
+- `RPS`, durasi, cart, dan VU = ⌈2 × RPS Heavy × 10⌉ (Persamaan 3.1) dibekukan saat rencana dibuat; alamat deployment dibaca dari `experiment.json` setiap run.
 
 Status setiap fase tersimpan di `data/blocks/<fase>/state.json`. Folder `data/` tidak masuk git, jadi cadangkan secara berkala.
 
