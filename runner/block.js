@@ -3,7 +3,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { prng } from '../database/lib/common.js';
-import { ROOT, TX_SHARE, fail, parseCommand, toSeconds, readJson, writeJson, loadConfigFile, readResult, spawnRun, lockAlive, acquireLock, vuFormula } from './lib.js';
+import { ROOT, fail, parseCommand, toSeconds, readJson, writeJson, loadConfigFile, readResult, spawnRun, lockAlive, acquireLock, vuFormula, checkoutCartsNeeded } from './lib.js';
 
 const COMMANDS = ['plan', 'run', 'status', 'decide', 'delete'];
 const { command, args } = parseCommand(COMMANDS);
@@ -19,7 +19,6 @@ async function loadConfig() {
   const { path, cfg } = await loadConfigFile(args.config);
   for (const w of WORKLOADS) if (!(Number(cfg.rps?.[w]) > 0)) fail(`rps.${w} belum diisi di ${path}`);
   if (!cfg.duration) fail(`duration belum diisi di ${path}`);
-  if (!(Number(cfg.checkout_carts) > 0)) fail(`checkout_carts belum diisi di ${path}`);
   return { path, cfg };
 }
 
@@ -78,10 +77,8 @@ async function plan() {
   }
 
   const durS = toSeconds(cfg.duration);
-  for (const c of conditions) {
-    const need = Math.ceil(cfg.rps[c.workload] * durS * TX_SHARE[c.workload]) + 1;
-    if (cfg.checkout_carts < need) fail(`checkout_carts ${cfg.checkout_carts} kurang untuk ${key(c)} (butuh ${need})`);
-  }
+  const checkoutCarts = Math.max(...WORKLOADS.map((w) => checkoutCartsNeeded(Number(cfg.rps[w]), durS, w)));
+  const datasetRps = 2 * Number(cfg.rps.heavy);
 
   const seed = args.seed !== undefined ? Number(args.seed) >>> 0 : randomInt(1, 2 ** 31 - 1);
   const rnd = prng(seed);
@@ -102,7 +99,8 @@ async function plan() {
     created_at: new Date().toISOString(),
     frozen: {
       duration: cfg.duration,
-      checkout_carts: Number(cfg.checkout_carts),
+      checkout_carts: checkoutCarts,
+      dataset_rps: datasetRps,
       dataset_seed: cfg.dataset_seed ?? null,
       vus: vuFormula(2 * Number(cfg.rps.heavy)),
       rps: cfg.rps,
@@ -113,6 +111,7 @@ async function plan() {
   await writeJson(stateFile(phase), state);
   console.log(`Rencana ${phase} dibuat dengan seed ${seed}: ${entries.length} slot (${BLOCKS} blok x ${conditions.length} kondisi).`);
   console.log(`VU = ${state.frozen.vus} (Persamaan 3.1 dengan R = 2 x RPS Heavy ${cfg.rps.heavy})`);
+  console.log(`Dataset: pengguna ${state.frozen.vus}, transaction-ready cart ${checkoutCarts}`);
   printTable(state);
 }
 
@@ -177,6 +176,7 @@ async function execute(state, entry, cfg) {
     '--duration', f.duration,
     '--base-url', dep.base_url,
     '--checkout-carts', String(f.checkout_carts),
+    '--dataset-rps', String(f.dataset_rps),
   ];
   if (f.dataset_seed !== null) runArgs.push('--seed', String(f.dataset_seed));
   runArgs.push('--pre-vus', String(f.vus), '--max-vus', String(f.vus));

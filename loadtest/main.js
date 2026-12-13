@@ -145,17 +145,17 @@ export default function () {
       break;
     }
     case 'cart_detail': {
-      const r = manifest.read_carts;
+      const r = manifest.active_carts;
       http.get(`${BASE_URL}/carts/${r.first + pick(i, 0x05, r.last - r.first + 1)}`, params(endpoint, i));
       break;
     }
     case 'cart_add_item': {
-      const m = manifest.mixed_cart_items[pick(i, 0x06, manifest.mixed_cart_items.length)];
+      const m = manifest.active_cart_items[pick(i, 0x06, manifest.active_cart_items.length)];
       http.post(`${BASE_URL}/carts/${m.cart_id}/items`, JSON.stringify({ product_id: productId, quantity: 1 }), params(endpoint, i));
       break;
     }
     case 'cart_update_item': {
-      const m = manifest.mixed_cart_items[pick(i, 0x07, manifest.mixed_cart_items.length)];
+      const m = manifest.active_cart_items[pick(i, 0x07, manifest.active_cart_items.length)];
       const qty = 1 + pick(i, 0x08, 5);
       http.patch(`${BASE_URL}/carts/${m.cart_id}/items/${m.item_id}`, JSON.stringify({ quantity: qty }), params(endpoint, i));
       break;

@@ -11,9 +11,9 @@ const cases = [
   ['GET', `/products/search?q=${m.search_terms[0]}`, null, 200],
   ['GET', `/products/${m.products.first}`, null, 200],
   ['GET', `/orders/${m.orders.first}`, null, 200],
-  ['GET', `/carts/${m.read_carts.first}`, null, 200],
-  ['POST', `/carts/${m.mixed_cart_items[0].cart_id}/items`, { product_id: m.products.last, quantity: 1 }, [200, 201]],
-  ['PATCH', `/carts/${m.mixed_cart_items[0].cart_id}/items/${m.mixed_cart_items[0].item_id}`, { quantity: 2 }, 200],
+  ['GET', `/carts/${m.active_carts.first}`, null, 200],
+  ['POST', `/carts/${m.active_cart_items[0].cart_id}/items`, { product_id: m.products.last, quantity: 1 }, [200, 201]],
+  ['PATCH', `/carts/${m.active_cart_items[0].cart_id}/items/${m.active_cart_items[0].item_id}`, { quantity: 2 }, 200],
   ['POST', '/checkout', { cart_id: m.checkout_carts.first }, 201],
 
   ['POST', '/checkout', { cart_id: m.checkout_carts.first }, 409],

@@ -10,6 +10,12 @@ export const TX_SHARE = { light: 0.1, medium: 0.2, heavy: 0.5 };
 export const HTTP_TIMEOUT_S = 10;
 export const PEAK_FACTOR = { steady: 1, rampup: 1.5, spike: 2 };
 
+export const CYCLE_SIZE = 200;
+
+export function checkoutCartsNeeded(rps, durationS, workload) {
+  return Math.ceil(rps * durationS * TX_SHARE[workload] - 1e-9) + Math.round(TX_SHARE[workload] * CYCLE_SIZE);
+}
+
 export function vuFormula(rps) {
   return Math.max(1, Math.ceil(rps * HTTP_TIMEOUT_S - 1e-9));
 }

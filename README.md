@@ -40,16 +40,24 @@ npm run db:reset     # kembalikan ke baseline yang identik (fixed seed)
 
 Manifest ID untuk k6 ditulis ke `data/manifest/baseline.json`.
 
-| Kelompok | Default | Dipakai oleh |
-|---|---|---|
-| Produk / SKU | 1.000 | semua endpoint |
-| Pesanan historis | 2.000 | `GET /orders/:id` |
-| Cart baca | 500 | `GET /carts/:id` |
-| Cart mixed | 500 | `POST/PATCH /carts/...` |
-| Cart checkout (transaction-ready) | 5.000 | `POST /checkout`, satu cart sekali pakai |
+Komposisi mengikuti Tabel 3.6. `R` diberikan lewat `--dataset-rps` (kandidat RPS saat kalibrasi, 2 × RPS Heavy saat pengujian utama).
 
-Jumlah cart checkout dari kandidat RPS: `npm run db:reset -- --rps 80 --duration 180`
-(N = ⌈R × durasi × 0,50 × 1,5⌉). Stok tiap produk = permintaan seluruh cart checkout × 2 + 100.
+| Kelompok | Jumlah | Dipakai oleh |
+|---|---|---|
+| Produk dan inventory | 1.000 | semua endpoint |
+| Kategori | 20 | `GET /products/:id` |
+| Pengguna | ⌈R × 10⌉ (Persamaan 3.1) | pemilik cart dan pesanan |
+| Keranjang aktif | satu per pengguna | `GET /carts/:id`, `POST/PATCH /carts/...` |
+| Pesanan historis | 10 × pengguna | `GET /orders/:id` |
+| Transaction-ready cart | `--checkout-carts` | `POST /checkout`, satu cart sekali pakai |
+| Item per cart dan pesanan | 1–10 produk, kuantitas 1–5 | semua cart dan pesanan |
+| Stok awal | total kuantitas pada seluruh transaction-ready cart | `POST /checkout` |
+
+```bash
+npm run db:reset -- --dataset-rps 20 --checkout-carts 1900
+```
+
+Runner menghitung jumlah transaction-ready cart secara otomatis: ⌈R × durasi × porsi checkout⌉ + jumlah checkout dalam satu siklus 200 request (20 Light, 40 Medium, 100 Heavy).
 
 ## Menjalankan backend
 
@@ -216,7 +224,8 @@ Urutan otomatis: reset baseline → verifikasi baseline → health check → (Cl
 | `--duration` | `10m` | Durasi pengamatan |
 | `--base-url` | `http://localhost:8080` | Alamat backend |
 | `--run-id` | otomatis | `<deployment>-<workload>-<pattern>-<waktu>` |
-| `--checkout-carts` | `5000` | Jumlah cart checkout pada dataset |
+| `--checkout-carts` | ⌈R × durasi × porsi⌉ + siklus | Jumlah transaction-ready cart |
+| `--dataset-rps` | RPS puncak | R untuk jumlah pengguna, keranjang aktif, dan pesanan historis |
 | `--pre-vus` / `--max-vus` | ⌈RPS puncak × 10⌉ | Kapasitas eksekusi k6 (Persamaan 3.1) |
 | `--instance-count-cmd` | kosong | Perintah yang mencetak jumlah instance Cloud Run |
 | `--raw-metrics` | `1` | `0` untuk tidak menyimpan metrik mentah k6 |
@@ -239,7 +248,6 @@ Isi bagian `calibration` di `experiment.json` beserta `deployments.vm-s.base_url
 | `min_rps` | `1.25` | Batas minimum downward fallback |
 | `duration` | `3m` | Durasi setiap run kalibrasi |
 | `max_rps` | `null` | Batas atas opsional; melewatinya dicatat sebagai keterbatasan pengukuran |
-| `checkout_carts` | `5000` | Cart minimum provisional dataset; dinaikkan otomatis bila kandidat membutuhkan lebih |
 
 ```bash
 npm run calibrate -- start
@@ -273,7 +281,6 @@ cp experiment.example.json experiment.json
 | Kunci | Keterangan |
 |---|---|
 | `duration` | Durasi tiap run (`10m`) |
-| `checkout_carts` | Jumlah cart checkout pada dataset beku, harus cukup untuk RPS tertinggi |
 | `dataset_seed` | Seed dataset |
 | `zero_wait_timeout_s` | Batas tunggu instance Cloud Run kembali ke nol |
 | `rps.light/medium/heavy` | Target RPS per workload hasil kalibrasi |
@@ -319,7 +326,7 @@ Perilaku runner:
 - Tiga percobaan INVALID berturut-turut pada satu slot: slot menjadi `UNRESOLVED` dan slot kondisi yang sama pada blok berikutnya menjadi `SKIPPED`.
 - Run `REVIEW`: runner berhenti sampai diputuskan dengan `decide`: `VALID` (verdict hasil pengukuran), `FAIL` (valid, keterbatasan backend), atau `INVALID` (keterbatasan generator); keputusan disimpan di `data/runs/<RUN_ID>/decision.json`.
 - Run yang terputus (laptop mati, Ctrl+C) dicatat INVALID `run_terputus` saat runner dijalankan lagi.
-- `RPS`, durasi, cart, dan VU = ⌈2 × RPS Heavy × 10⌉ (Persamaan 3.1) dibekukan saat rencana dibuat; alamat deployment dibaca dari `experiment.json` setiap run.
+- `RPS`, durasi, VU = ⌈2 × RPS Heavy × 10⌉ (Persamaan 3.1), serta dataset final (R = 2 × RPS Heavy, cart = kebutuhan maksimum seluruh workload) dibekukan saat rencana dibuat; alamat deployment dibaca dari `experiment.json` setiap run.
 
 Status setiap fase tersimpan di `data/blocks/<fase>/state.json`. Folder `data/` tidak masuk git, jadi cadangkan secara berkala.
 

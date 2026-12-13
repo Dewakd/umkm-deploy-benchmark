@@ -1,6 +1,5 @@
 {
   "duration": "10m",
-  "checkout_carts": 5000,
   "dataset_seed": 20261123,
   "zero_wait_timeout_s": 1800,
   "rps": {
@@ -28,7 +27,6 @@
     "factor": 2,
     "min_rps": 1.25,
     "duration": "3m",
-    "max_rps": null,
-    "checkout_carts": 5000
+    "max_rps": null
   }
 }

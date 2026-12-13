@@ -1,7 +1,7 @@
 import { existsSync, rmSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ROOT, TX_SHARE, fail, parseCommand, toSeconds, readJson, writeJson, loadConfigFile, readResult, runDir, spawnRun, lockAlive, acquireLock, vuFormula } from './lib.js';
+import { ROOT, fail, parseCommand, toSeconds, readJson, writeJson, loadConfigFile, readResult, runDir, spawnRun, lockAlive, acquireLock, vuFormula, checkoutCartsNeeded } from './lib.js';
 
 const COMMANDS = ['start', 'run', 'status', 'decide', 'delete'];
 const { command, args } = parseCommand(COMMANDS);
@@ -251,8 +251,7 @@ async function execute(state, step, test, cfg, cal) {
   if (existsSync(runDir(runId))) runId = `${runId}-${Date.now()}`;
   const dep = cfg.deployments[test.deployment];
   const durS = toSeconds(state.frozen.duration);
-  const need = Math.ceil(step.rps * durS * TX_SHARE.heavy) + 1;
-  const carts = Math.max(Number(cal.checkout_carts ?? cfg.checkout_carts ?? 5000), need);
+  const carts = checkoutCartsNeeded(step.rps, durS, 'heavy');
   const preVus = vuFormula(step.rps);
   const maxVus = preVus;
 
@@ -265,12 +264,13 @@ async function execute(state, step, test, cfg, cal) {
     '--duration', state.frozen.duration,
     '--base-url', dep.base_url,
     '--checkout-carts', String(carts),
+    '--dataset-rps', String(step.rps),
   ];
   if (cfg.dataset_seed !== undefined) runArgs.push('--seed', String(cfg.dataset_seed));
   runArgs.push('--pre-vus', String(preVus), '--max-vus', String(maxVus));
   if (cfg.k6) runArgs.push('--k6', cfg.k6);
 
-  const attempt = { run_id: runId, base_url: dep.base_url, pre_vus: preVus, max_vus: maxVus, checkout_carts: carts, started_at: new Date().toISOString() };
+  const attempt = { run_id: runId, base_url: dep.base_url, pre_vus: preVus, max_vus: maxVus, checkout_carts: carts, dataset_rps: step.rps, started_at: new Date().toISOString() };
   test.attempts.push(attempt);
   test.status = 'RUNNING';
   await save(state);

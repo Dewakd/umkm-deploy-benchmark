@@ -8,26 +8,26 @@ const here = dirname(fileURLToPath(import.meta.url));
 const args = parseArgs();
 const num = (k, env, def) => Number(args[k] ?? process.env[env] ?? def);
 
+const HTTP_TIMEOUT_S = 10;
+const HISTORIC_ORDERS_PER_USER = 10;
+const MAX_ITEMS = 10;
+const MAX_QTY = 5;
+
+const datasetRps = num('dataset-rps', 'DATASET_RPS', 10);
+const users = Math.max(1, Math.ceil(datasetRps * HTTP_TIMEOUT_S - 1e-9));
+
 const P = {
   seed: num('seed', 'SEED', 20261123),
   products: num('products', 'PRODUCTS', 1000),
-  users: num('users', 'USERS', 2000),
-  historicOrders: num('historic-orders', 'HISTORIC_ORDERS', 2000),
-  readCarts: num('read-carts', 'READ_CARTS', 500),
-  mixedCarts: num('mixed-carts', 'MIXED_CARTS', 500),
-  stockMargin: num('stock-margin', 'STOCK_MARGIN', 2),
-  stockBase: num('stock-base', 'STOCK_BASE', 100),
+  datasetRps,
+  users,
+  activeCarts: users,
+  historicOrders: users * HISTORIC_ORDERS_PER_USER,
+  maxItems: MAX_ITEMS,
+  maxQty: MAX_QTY,
+  checkoutCarts: num('checkout-carts', 'CHECKOUT_CARTS', 5000),
 };
 
-if (args.rps) {
-  const duration = Number(args.duration ?? 180);
-  const txShare = Number(args['tx-share'] ?? 0.5);
-  const margin = Number(args['cart-margin'] ?? 1.5);
-  P.checkoutCarts = Math.ceil(Number(args.rps) * duration * txShare * margin);
-  P.checkoutCartsBasis = { rps: Number(args.rps), duration, txShare, margin };
-} else {
-  P.checkoutCarts = num('checkout-carts', 'CHECKOUT_CARTS', 5000);
-}
 const outPath = resolve(process.cwd(), args.out ?? 'data/manifest/baseline.json');
 
 const CATEGORIES = [
@@ -61,23 +61,23 @@ function generate() {
     products.push([r.int(1, categories.length), `SKU-${String(i).padStart(5, '0')}`, name, `Deskripsi ${name}`, price]);
   }
 
-  const users = [];
-  for (let i = 1; i <= P.users; i += 1) users.push([`${r.pick(FIRST)} ${r.pick(LAST)}`, `user${i}@contoh.test`]);
+  const userRows = [];
+  for (let i = 1; i <= P.users; i += 1) userRows.push([`${r.pick(FIRST)} ${r.pick(LAST)}`, `user${i}@contoh.test`]);
 
   const carts = [];
   const cartItems = [];
   const cartItemsByCart = [];
-  const addCart = (status, maxQty) => {
+  const addCart = (userId, status) => {
     const cartId = carts.length + 1;
-    carts.push([r.int(1, P.users), status]);
-    const n = r.int(1, 3);
+    carts.push([userId, status]);
+    const n = r.int(1, P.maxItems);
     const used = new Set();
     const items = [];
     while (items.length < n) {
       const pid = r.int(1, P.products);
       if (used.has(pid)) continue;
       used.add(pid);
-      const qty = r.int(1, maxQty);
+      const qty = r.int(1, P.maxQty);
       cartItems.push([cartId, pid, qty]);
       items.push({ cartItemId: cartItems.length, productId: pid, quantity: qty });
     }
@@ -86,15 +86,15 @@ function generate() {
   };
 
   const ranges = {};
-  const span = (key, count, status, maxQty) => {
+  const span = (key, count, status, owner) => {
     const first = carts.length + 1;
-    for (let i = 0; i < count; i += 1) addCart(status, maxQty);
+    for (let i = 0; i < count; i += 1) addCart(owner(i), status);
     ranges[key] = { first, last: carts.length };
   };
-  span('historic_carts', P.historicOrders, 'checked_out', 3);
-  span('read_carts', P.readCarts, 'active', 3);
-  span('mixed_carts', P.mixedCarts, 'active', 3);
-  span('checkout_carts', P.checkoutCarts, 'active', 2);
+  const randomUser = () => r.int(1, P.users);
+  span('historic_carts', P.historicOrders, 'checked_out', randomUser);
+  span('active_carts', P.activeCarts, 'active', (i) => i + 1);
+  span('checkout_carts', P.checkoutCarts, 'active', randomUser);
 
   const orders = [];
   const orderItems = [];
@@ -115,15 +115,15 @@ function generate() {
     for (const it of cartItemsByCart[cartId]) demand[it.productId] += it.quantity;
   }
   const stock = [];
-  for (let pid = 1; pid <= P.products; pid += 1) stock.push(Math.ceil(demand[pid] * P.stockMargin) + P.stockBase);
+  for (let pid = 1; pid <= P.products; pid += 1) stock.push(demand[pid]);
 
   const searchTerms = [...new Set(products.map((p) => p[2].split(' ')[0].toLowerCase()))].sort();
-  const mixedCarts = [];
-  for (let cartId = ranges.mixed_carts.first; cartId <= ranges.mixed_carts.last; cartId += 1) {
-    mixedCarts.push({ cart_id: cartId, item_id: cartItemsByCart[cartId][0].cartItemId });
+  const activeCartItems = [];
+  for (let cartId = ranges.active_carts.first; cartId <= ranges.active_carts.last; cartId += 1) {
+    activeCartItems.push({ cart_id: cartId, item_id: cartItemsByCart[cartId][0].cartItemId });
   }
 
-  return { categories, products, users, carts, cartItems, orders, orderItems, stock, ranges, searchTerms, mixedCarts };
+  return { categories, products, users: userRows, carts, cartItems, orders, orderItems, stock, ranges, searchTerms, activeCartItems };
 }
 
 async function main() {
@@ -182,7 +182,7 @@ async function main() {
     search_terms: d.searchTerms,
     orders: { first: 1, last: d.orders.length },
     ...d.ranges,
-    mixed_cart_items: d.mixedCarts,
+    active_cart_items: d.activeCartItems,
     baseline_stock: d.stock,
     generated_at: new Date().toISOString(),
   };
