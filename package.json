@@ -20,7 +20,8 @@
     "bench": "node --env-file-if-exists=.env runner/run.js",
     "block": "node --env-file-if-exists=.env runner/block.js",
     "calibrate": "node --env-file-if-exists=.env runner/calibrate.js",
-    "notify-test": "node --env-file-if-exists=.env runner/notify.js"
+    "notify-test": "node --env-file-if-exists=.env runner/notify.js",
+    "pricing": "node --env-file-if-exists=.env analysis/pricing-snapshot.js"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

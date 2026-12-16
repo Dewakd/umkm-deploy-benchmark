@@ -445,3 +445,25 @@ deploy/gcp/gcp.sh down
 ```
 
 `stop` menghentikan semua VM dan Cloud SQL di antara sesi pengujian; IP internal tetap sama setelah `start`. `down` menghapus semua resource berbiaya dan meminta konfirmasi; jaringan, service account, dan budget tetap ada. Nama instance Cloud SQL dibuat baru setiap kali (`umkm-db-<waktu>`) karena nama yang sudah dihapus tidak dapat langsung dipakai ulang.
+
+## Pricing snapshot (Subbab 3.8.3)
+
+Tarif resmi diambil dari Cloud Billing Catalog API dan disimpan beserta waktu pengambilan, region, mata uang, satuan, dan SKU. Jalankan di Cloud Shell pada hari pengujian:
+
+```bash
+gcloud services enable cloudbilling.googleapis.com
+GOOGLE_ACCESS_TOKEN=$(gcloud auth print-access-token) PROJECT_ID=$PROJECT_ID npm run pricing
+GOOGLE_ACCESS_TOKEN=$(gcloud auth print-access-token) PROJECT_ID=$PROJECT_ID npm run pricing -- --currency IDR
+```
+
+| Opsi | Default | Keterangan |
+|---|---|---|
+| `--region` | `asia-southeast1` | Region SKU |
+| `--currency` | `USD` | Mata uang harga |
+| `--out` | `data/pricing` | Folder hasil |
+
+Hasil `data/pricing/pricing-snapshot-<tanggal>-<mata uang>.json` berisi:
+- `selected`: tarif N1 custom (vCPU-jam dan GiB-jam), Cloud Run request-based (vCPU-detik, GiB-detik, request), serta Cloud SQL Enterprise zonal (vCPU, RAM, storage SSD). Untuk SKU bertingkat dipakai tingkat berbayar pertama sehingga free tier tidak ikut.
+- `vm_rates`: tarif per jam dan per 10 menit VM-S, VM-M, VM-L (Persamaan 3.11).
+- `review`: SKU yang tidak ditemukan atau memiliki lebih dari satu kandidat; periksa sebelum dipakai.
+- `skus`: seluruh SKU ketiga layanan pada region tersebut sebagai arsip.
