@@ -1,0 +1,11 @@
+logging:
+  receivers:
+    runner_logs:
+      type: files
+      include_paths:
+        - /home/*/*.log
+  service:
+    pipelines:
+      runner:
+        receivers:
+          - runner_logs

@@ -75,7 +75,7 @@ cmd_infra() {
   gcloud config set project "$PROJECT_ID" >/dev/null
   gcloud config set compute/region "$REGION" >/dev/null
   say "API"
-  gcloud services enable compute.googleapis.com sqladmin.googleapis.com run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com monitoring.googleapis.com logging.googleapis.com servicenetworking.googleapis.com
+  gcloud services enable compute.googleapis.com sqladmin.googleapis.com run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com monitoring.googleapis.com logging.googleapis.com servicenetworking.googleapis.com bigquery.googleapis.com
   say "IP privat Cloud SQL"
   gcloud compute addresses describe google-managed-services-default --global >/dev/null 2>&1 || gcloud compute addresses create google-managed-services-default --global --purpose=VPC_PEERING --prefix-length=16 --network=default
   gcloud services vpc-peerings list --network=default --format="value(peering)" | grep -q servicenetworking || gcloud services vpc-peerings connect --service=servicenetworking.googleapis.com --ranges=google-managed-services-default --network=default
@@ -93,7 +93,7 @@ cmd_generator() {
     local zones="${VM_ZONE:-} $ZONES" created=""
     for z in $(echo "$zones" | tr ' ' '\n' | awk 'NF && !seen[$0]++'); do
       say "Membuat generator di $z"
-      if gcloud compute instances create generator --zone="$z" --machine-type="$GEN_TYPE" --image-family=debian-12 --image-project=debian-cloud --boot-disk-size=20GB --service-account="$GEN_SA" --scopes=cloud-platform --metadata=node-version="$NODE_VERSION",k6-version="$K6_VERSION" --metadata-from-file=startup-script="$HERE/generator-startup.sh"; then
+      if gcloud compute instances create generator --zone="$z" --machine-type="$GEN_TYPE" --image-family=debian-12 --image-project=debian-cloud --boot-disk-size=20GB --service-account="$GEN_SA" --scopes=cloud-platform --metadata=node-version="$NODE_VERSION",k6-version="$K6_VERSION",repo="$GITHUB_REPO",commit="$COMMIT_FULL" --metadata-from-file=startup-script="$HERE/generator-startup.sh"; then
         save VM_ZONE "$z"
         created=1
         break
@@ -265,6 +265,31 @@ SCRIPT
   rm -f "$base" "$remote"
 }
 
+cmd_logsink() {
+  local dataset=${LOG_DATASET:-research_logs} sink=research-logs
+  local filter="(resource.type=\"gce_instance\" AND (logName:\"backend_container\" OR logName:\"runner_logs\")) OR (resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"$RUN_SERVICE\")"
+  bq show "$PROJECT_ID:$dataset" >/dev/null 2>&1 || bq --location=US mk --dataset "$PROJECT_ID:$dataset"
+  if gcloud logging sinks describe "$sink" >/dev/null 2>&1; then
+    gcloud logging sinks update "$sink" "bigquery.googleapis.com/projects/$PROJECT_ID/datasets/$dataset" --log-filter="$filter"
+  else
+    gcloud logging sinks create "$sink" "bigquery.googleapis.com/projects/$PROJECT_ID/datasets/$dataset" --log-filter="$filter" --use-partitioned-tables
+  fi
+  local writer
+  writer=$(gcloud logging sinks describe "$sink" --format='value(writerIdentity)')
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="$writer" --role=roles/bigquery.dataEditor --condition=None -q >/dev/null
+  echo "Log sink $sink -> $PROJECT_ID:$dataset ($writer)"
+}
+
+cmd_runner_logs() {
+  need VM_ZONE generator
+  exists generator || die "generator belum ada"
+  if gcloud compute ssh generator --zone="$VM_ZONE" --command "pgrep -f runner/run.js >/dev/null" 2>/dev/null; then
+    die "ada run yang sedang berjalan di generator; jalankan lagi setelah run selesai karena Ops Agent akan di-restart"
+  fi
+  gcloud compute scp "$HERE/generator-ops-agent.yaml" generator:/tmp/ops-agent.yaml --zone="$VM_ZONE"
+  gcloud compute ssh generator --zone="$VM_ZONE" --command "sudo install -m 644 /tmp/ops-agent.yaml /etc/google-cloud-ops-agent/config.yaml && sudo systemctl restart google-cloud-ops-agent && systemctl is-active google-cloud-ops-agent"
+}
+
 cmd_status() {
   say "VM"
   gcloud compute instances list --format="table(name,zone.basename(),machineType.basename(),networkInterfaces[0].networkIP,status)"
@@ -329,6 +354,8 @@ Pemakaian: deploy/gcp/gcp.sh <perintah>
   mock-delete           Hapus VM mock server
   backends [target...]  vm-s, vm-m, vm-l, cloudrun (default semua)
   config                Siapkan repo, .env, dan experiment.json di generator
+  logsink               Salin log aplikasi dan log runner ke BigQuery (research_logs)
+  runner-logs           Kirim file *.log runner di generator ke Cloud Logging (saat tidak ada run)
   endpoints             Tampilkan alamat backend
   status                Daftar resource
   stop | start          Hentikan atau nyalakan kembali VM dan Cloud SQL
@@ -348,6 +375,8 @@ case ${1:-} in
   mock-delete) cmd_mock_delete ;;
   backends) shift; cmd_backends "$@" ;;
   config) cmd_config ;;
+  logsink) cmd_logsink ;;
+  runner-logs) cmd_runner_logs ;;
   endpoints) cmd_endpoints ;;
   status) cmd_status ;;
   stop) cmd_stop ;;

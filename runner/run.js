@@ -130,7 +130,7 @@ async function main() {
     meta.finished_at = new Date().toISOString();
     await writeFile(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
     await writeFile(join(runDir, 'result.json'), JSON.stringify(result, null, 2));
-    log('selesai', { status: result.status, verdict: result.verdict ?? null, invalid: result.invalid_reasons, review: result.review_reasons });
+    log('selesai', { status: result.status, verdict: result.verdict ?? null, invalid: result.invalid_reasons, review: result.review_reasons, metrics: result.metrics ?? null, checks: result.checks ?? null, generator: result.generator ?? null });
     process.exit(result.status === 'INVALID' ? 2 : 0);
   };
   const invalid = async (reason) => {

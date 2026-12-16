@@ -444,6 +444,15 @@ deploy/gcp/gcp.sh start
 deploy/gcp/gcp.sh down
 ```
 
+Jejak bukti di sisi Google:
+
+```bash
+deploy/gcp/gcp.sh logsink
+deploy/gcp/gcp.sh runner-logs
+```
+
+`logsink` membuat dataset BigQuery `research_logs` (lokasi US) dan log sink `research-logs` yang menyalin log aplikasi VM (`backend_container`), log Cloud Run `backend`, dan log runner generator (`runner_logs`) sejak sink dibuat. `runner-logs` memasang `deploy/gcp/generator-ops-agent.yaml` di generator sehingga setiap file `~/*.log` (misalnya `kalibrasi.log`, log blok) dikirim ke Cloud Logging; perintah ini menolak berjalan bila ada run karena Ops Agent di-restart. Generator yang dibuat setelah perubahan ini memasang konfigurasi tersebut otomatis. Baris `selesai` pada log runner memuat `metrics`, `checks`, dan `generator` sehingga hasil setiap run tercatat di Cloud Logging dengan cap waktu Google.
+
 `stop` menghentikan semua VM dan Cloud SQL di antara sesi pengujian; IP internal tetap sama setelah `start`. `down` menghapus semua resource berbiaya dan meminta konfirmasi; jaringan, service account, dan budget tetap ada. Nama instance Cloud SQL dibuat baru setiap kali (`umkm-db-<waktu>`) karena nama yang sudah dihapus tidak dapat langsung dipakai ulang.
 
 ## Pricing snapshot (Subbab 3.8.3)
