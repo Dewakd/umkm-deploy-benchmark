@@ -283,7 +283,7 @@ cmd_logsink() {
 cmd_runner_logs() {
   need VM_ZONE generator
   exists generator || die "generator belum ada"
-  if gcloud compute ssh generator --zone="$VM_ZONE" --command "pgrep -f runner/run.js >/dev/null" 2>/dev/null; then
+  if gcloud compute ssh generator --zone="$VM_ZONE" --command "pgrep -f '[r]unner/run.js' >/dev/null" 2>/dev/null; then
     die "ada run yang sedang berjalan di generator; jalankan lagi setelah run selesai karena Ops Agent akan di-restart"
   fi
   gcloud compute scp "$HERE/generator-ops-agent.yaml" generator:/tmp/ops-agent.yaml --zone="$VM_ZONE"
