@@ -1,5 +1,6 @@
 import http from 'k6/http';
 import exec from 'k6/execution';
+import { SharedArray } from 'k6/data';
 import { ENDPOINTS, BLOCK_SIZE, blockTemplate } from './workloads.js';
 
 const BASE_URL = (__ENV.BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
@@ -19,7 +20,11 @@ const SUMMARY_FILE = __ENV.SUMMARY_FILE || '';
 
 http.setResponseCallback(http.expectedStatuses({ min: 200, max: 299 }));
 
-const manifest = JSON.parse(open(__ENV.MANIFEST || '../data/manifest/baseline.json'));
+const MANIFEST_PATH = __ENV.MANIFEST || '../data/manifest/baseline.json';
+const fromManifest = (name, select) => new SharedArray(name, () => select(JSON.parse(open(MANIFEST_PATH))));
+const manifest = fromManifest('manifest_ranges', (m) => [{ products: m.products, orders: m.orders, active_carts: m.active_carts, checkout_carts: m.checkout_carts }])[0];
+const SEARCH_TERMS = fromManifest('search_terms', (m) => m.search_terms);
+const ACTIVE_CART_ITEMS = fromManifest('active_cart_items', (m) => m.active_cart_items);
 const TEMPLATE = blockTemplate(WORKLOAD);
 const CHECKOUT_PER_BLOCK = TEMPLATE.filter((e) => e === 'checkout').length;
 const CHECKOUT_FIRST = manifest.checkout_carts.first;
@@ -132,7 +137,7 @@ export default function () {
       break;
     }
     case 'products_search': {
-      const q = manifest.search_terms[pick(i, 0x03, manifest.search_terms.length)];
+      const q = SEARCH_TERMS[pick(i, 0x03, SEARCH_TERMS.length)];
       http.get(`${BASE_URL}/products/search?q=${encodeURIComponent(q)}&limit=20`, params(endpoint, i));
       break;
     }
@@ -150,12 +155,12 @@ export default function () {
       break;
     }
     case 'cart_add_item': {
-      const m = manifest.active_cart_items[pick(i, 0x06, manifest.active_cart_items.length)];
+      const m = ACTIVE_CART_ITEMS[pick(i, 0x06, ACTIVE_CART_ITEMS.length)];
       http.post(`${BASE_URL}/carts/${m.cart_id}/items`, JSON.stringify({ product_id: productId, quantity: 1 }), params(endpoint, i));
       break;
     }
     case 'cart_update_item': {
-      const m = manifest.active_cart_items[pick(i, 0x07, manifest.active_cart_items.length)];
+      const m = ACTIVE_CART_ITEMS[pick(i, 0x07, ACTIVE_CART_ITEMS.length)];
       const qty = 1 + pick(i, 0x08, 5);
       http.patch(`${BASE_URL}/carts/${m.cart_id}/items/${m.item_id}`, JSON.stringify({ quantity: qty }), params(endpoint, i));
       break;
