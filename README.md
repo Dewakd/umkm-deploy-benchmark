@@ -230,7 +230,7 @@ Urutan otomatis: reset baseline → verifikasi baseline → health check → (Cl
 | `--instance-count-cmd` | kosong | Perintah yang mencetak jumlah instance Cloud Run |
 | `--instance-metric-delay` | `180` | Jeda (detik) sebelum instance count pertama dibaca, mengikuti sampling 60 detik dan keterlambatan data hingga 120 detik pada metrik Cloud Run |
 | `--zero-wait-timeout` | `1800` | Batas tunggu (detik) instance Cloud Run kembali ke nol |
-| `--raw-metrics` | `1` | `0` untuk tidak menyimpan metrik mentah k6 |
+| `--raw-metrics` | `1` | `0` untuk tidak menyimpan metrik mentah k6 (`gcp.sh config` memasang `RAW_METRICS=0` di generator karena output JSON per sampel membebani CPU generator pada RPS tinggi) |
 | `--generator-monitoring` | `auto` | `auto` membaca CPU/memori generator dari Cloud Monitoring bila runner berjalan di VM GCP; `required` sama dengan `auto` tetapi run menjadi REVIEW bila generator tidak terdeteksi (dipasang otomatis oleh `gcp.sh config`); `off` untuk mematikan |
 | `--telemetry-wait` | `300` | Batas tunggu (detik) data Ops Agent masuk ke Cloud Monitoring |
 
@@ -384,7 +384,7 @@ export NTFY_TOPIC=<topik-ntfy>
 
 | Resource | Spesifikasi |
 |---|---|
-| Generator | `n1-custom-4-8192`, Debian 12, Node sesuai `docker/Dockerfile`, k6 2.4.0, Ops Agent, service account `k6-generator` |
+| Generator | `n1-custom-4-26624` (4 vCPU, 26 GB), Debian 12, Node sesuai `docker/Dockerfile`, k6 2.4.0, Ops Agent, service account `k6-generator` |
 | VM-S / VM-M / VM-L | `n1-custom-1-2048` / `n1-custom-2-4096` / `n1-custom-4-8192`, worker 1 / 2 / 4, Docker + Ops Agent, service account `backend-vm` |
 | Cloud Run | 1 vCPU, 2 GiB, min 0, max 20, concurrency 80, billing berbasis request, Direct VPC egress |
 | Cloud SQL | PostgreSQL 18 Enterprise, `db-custom-2-8192`, SSD 50 GB, zonal, hanya IP privat, di zona yang sama dengan VM |
