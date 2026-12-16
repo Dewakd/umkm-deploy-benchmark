@@ -9,6 +9,7 @@ const REGION = String(args.region ?? process.env.REGION ?? 'asia-southeast1');
 const CURRENCY = String(args.currency ?? 'USD');
 const PROJECT = process.env.PROJECT_ID ?? process.env.GOOGLE_CLOUD_PROJECT ?? '';
 const OUT_DIR = String(args.out ?? 'data/pricing');
+const TIMEOUT_MS = Number(args.timeout ?? 300) * 1000;
 
 const MACHINES = {
   'vm-s': { vcpu: 1, memory_gib: 2 },
@@ -43,7 +44,7 @@ async function accessToken() {
 async function get(path, params) {
   const headers = { Authorization: `Bearer ${await accessToken()}` };
   if (PROJECT) headers['x-goog-user-project'] = PROJECT;
-  const r = await fetch(`${API}/v1/${path}?${new URLSearchParams(params)}`, { headers, signal: AbortSignal.timeout(30000) });
+  const r = await fetch(`${API}/v1/${path}?${new URLSearchParams(params)}`, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!r.ok) throw new Error(`${path}: HTTP ${r.status} ${(await r.text()).slice(0, 300)}`);
   return r.json();
 }
@@ -52,8 +53,10 @@ async function all(path, key, params = {}) {
   const out = [];
   let pageToken = '';
   do {
+    const started = Date.now();
     const body = await get(path, { ...params, pageSize: '5000', ...(pageToken ? { pageToken } : {}) });
     out.push(...(body[key] ?? []));
+    console.error(`  ${path}: ${out.length} item, ${((Date.now() - started) / 1000).toFixed(1)} detik`);
     pageToken = body.nextPageToken ?? '';
   } while (pageToken);
   return out;
@@ -133,6 +136,7 @@ try {
   }
   const skus = {};
   for (const key of Object.keys(SERVICES)) {
+    console.error(`mengambil SKU ${ids[key].display_name} (${CURRENCY})`);
     skus[key] = (await all(`services/${ids[key].service_id}/skus`, 'skus', { currencyCode: CURRENCY })).filter(inRegion);
   }
   const { selected, review } = pick(skus);

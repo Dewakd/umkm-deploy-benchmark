@@ -461,6 +461,7 @@ GOOGLE_ACCESS_TOKEN=$(gcloud auth print-access-token) PROJECT_ID=$PROJECT_ID npm
 | `--region` | `asia-southeast1` | Region SKU |
 | `--currency` | `USD` | Mata uang harga |
 | `--out` | `data/pricing` | Folder hasil |
+| `--timeout` | `300` | Batas waktu (detik) setiap permintaan ke Catalog API |
 
 Hasil `data/pricing/pricing-snapshot-<tanggal>-<mata uang>.json` berisi:
 - `selected`: tarif N1 custom (vCPU-jam dan GiB-jam), Cloud Run request-based (vCPU-detik, GiB-detik, request), serta Cloud SQL Enterprise zonal (vCPU, RAM, storage SSD). Untuk SKU bertingkat dipakai tingkat berbayar pertama sehingga free tier tidak ikut.
