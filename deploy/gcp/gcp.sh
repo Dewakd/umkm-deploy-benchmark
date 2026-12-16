@@ -14,7 +14,7 @@ REGION=${REGION:-asia-southeast1}
 ZONES=${ZONES:-"$REGION-a $REGION-b $REGION-c"}
 SQL_TIER=${SQL_TIER:-db-custom-2-8192}
 SQL_STORAGE_GB=${SQL_STORAGE_GB:-50}
-GEN_TYPE=${GEN_TYPE:-n1-custom-4-26624}
+GEN_TYPE=${GEN_TYPE:-c2d-standard-4}
 VM_S_TYPE=${VM_S_TYPE:-n1-custom-1-2048}
 VM_M_TYPE=${VM_M_TYPE:-n1-custom-2-4096}
 VM_L_TYPE=${VM_L_TYPE:-n1-custom-4-8192}
@@ -249,7 +249,7 @@ cd ~/umkm-deploy-benchmark
 git fetch -q origin
 git checkout -q $COMMIT_FULL
 npm ci --silent
-printf 'DATABASE_URL=postgres://postgres:%s@%s:5432/toko\nDB_POOL_MAX=5\nDB_CONNECT_TIMEOUT_MS=10000\nGENERATOR_MONITORING=required\nRAW_METRICS=0\n' '$DB_PASS' '$DB_IP' > .env
+printf 'DATABASE_URL=postgres://postgres:%s@%s:5432/toko\nDB_POOL_MAX=5\nDB_CONNECT_TIMEOUT_MS=10000\nGENERATOR_MONITORING=required\nRAW_METRICS=0\nGOGC=off\nGOMEMLIMIT=%s\n' '$DB_PASS' '$DB_IP' '${K6_GOMEMLIMIT:-12GiB}' > .env
 node --input-type=module <<'JS'
 import fs from 'node:fs';
 const base = JSON.parse(fs.readFileSync('/tmp/experiment.base.json', 'utf8'));

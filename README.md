@@ -384,7 +384,7 @@ export NTFY_TOPIC=<topik-ntfy>
 
 | Resource | Spesifikasi |
 |---|---|
-| Generator | `n1-custom-4-26624` (4 vCPU, 26 GB), Debian 12, Node sesuai `docker/Dockerfile`, k6 2.4.0, Ops Agent, service account `k6-generator` |
+| Generator | `c2d-standard-4` (4 vCPU, 16 GB), Debian 12, Node sesuai `docker/Dockerfile`, k6 2.4.0, Ops Agent, service account `k6-generator` |
 | VM-S / VM-M / VM-L | `n1-custom-1-2048` / `n1-custom-2-4096` / `n1-custom-4-8192`, worker 1 / 2 / 4, Docker + Ops Agent, service account `backend-vm` |
 | Cloud Run | 1 vCPU, 2 GiB, min 0, max 20, concurrency 80, billing berbasis request, Direct VPC egress |
 | Cloud SQL | PostgreSQL 18 Enterprise, `db-custom-2-8192`, SSD 50 GB, zonal, hanya IP privat, di zona yang sama dengan VM |
@@ -431,6 +431,8 @@ npm run bench -- --deployment mock --workload heavy --pattern spike --rps <RPS_H
 ```
 
 Pada run terhadap mock, hanya `metrics.achieved_rps`, `metrics.dropped_iterations`, `metrics.vus_max`, dan `generator` yang dinilai. Mock tidak menulis ke database sehingga STR bernilai 0 dan verdict FAIL tidak bermakna. Generator dinyatakan siap bila status `VALID`, `dropped_iterations` = 0, target RPS tercapai, dan `generator.saturated` = `false`.
+
+`config` juga memasang `GOGC=off` dan `GOMEMLIMIT=12GiB` (ubah lewat `K6_GOMEMLIMIT`) untuk proses k6 di generator. Garbage collector Go hanya bekerja saat heap mendekati batas tersebut, sehingga CPU generator tidak habis untuk memindai ribuan VU yang dialokasikan sesuai Persamaan 3.1. Beban yang dikirim tidak berubah.
 
 `image` hanya berjalan bila tidak ada perubahan yang belum di-commit; tag image adalah hash commit dan digest disimpan sebagai `IMAGE_DIGEST` untuk freeze register.
 
