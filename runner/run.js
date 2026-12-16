@@ -215,7 +215,8 @@ async function main() {
     vus_max: summary.vus_max,
   };
   const generator = cfg.generatorMonitoring === 'off' ? null : await detectGenerator();
-  let genEval = { available: false, reason: cfg.generatorMonitoring === 'off' ? 'pemantauan_generator_dimatikan' : 'generator_bukan_vm_gcp' };
+  const required = cfg.generatorMonitoring === 'required';
+  let genEval = { available: false, reason: cfg.generatorMonitoring === 'off' ? 'pemantauan_generator_dimatikan' : required ? 'telemetri_generator_wajib_tetapi_generator_tidak_terdeteksi' : 'generator_bukan_vm_gcp' };
   if (generator) {
     log('telemetri_generator', { instance: generator.instance_name, zone: generator.zone });
     const t = await collectGeneratorTelemetry(generator, meta.window_start, meta.window_end, { waitS: cfg.telemetryWaitS, log });
@@ -225,7 +226,7 @@ async function main() {
   }
   meta.generator = generator;
   result.generator = genEval;
-  const decision = decide({ dropped: summary.dropped_iterations, generator: genEval, monitored: Boolean(generator) });
+  const decision = decide({ dropped: summary.dropped_iterations, generator: genEval, monitored: Boolean(generator) || required });
   if (decision.status === 'INVALID') return invalid(decision.reason);
   if (decision.status === 'REVIEW') {
     result.review_reasons.push(decision.reason);

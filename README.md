@@ -231,7 +231,7 @@ Urutan otomatis: reset baseline → verifikasi baseline → health check → (Cl
 | `--instance-metric-delay` | `180` | Jeda (detik) sebelum instance count pertama dibaca, mengikuti sampling 60 detik dan keterlambatan data hingga 120 detik pada metrik Cloud Run |
 | `--zero-wait-timeout` | `1800` | Batas tunggu (detik) instance Cloud Run kembali ke nol |
 | `--raw-metrics` | `1` | `0` untuk tidak menyimpan metrik mentah k6 |
-| `--generator-monitoring` | `auto` | `auto` membaca CPU/memori generator dari Cloud Monitoring bila runner berjalan di VM GCP; `off` untuk mematikan |
+| `--generator-monitoring` | `auto` | `auto` membaca CPU/memori generator dari Cloud Monitoring bila runner berjalan di VM GCP; `required` sama dengan `auto` tetapi run menjadi REVIEW bila generator tidak terdeteksi (dipasang otomatis oleh `gcp.sh config`); `off` untuk mematikan |
 | `--telemetry-wait` | `300` | Batas tunggu (detik) data Ops Agent masuk ke Cloud Monitoring |
 
 Hasil tersimpan di `data/runs/<RUN_ID>/`: `meta.json` (konfigurasi, versi, observation window), `k6-summary.json`, `k6-raw.json.gz`, `baseline-verify.json`, `postrun-verify.json`, `generator-telemetry.json` (hanya di VM GCP), log setiap tahap, dan `result.json`.
@@ -369,3 +369,79 @@ Perilaku runner:
 Status setiap fase tersimpan di `data/blocks/<fase>/state.json`. Folder `data/` tidak masuk git, jadi cadangkan secara berkala.
 
 Langkah selanjutnya ditambahkan bertahap.
+
+## Lingkungan Google Cloud (`deploy/gcp/gcp.sh`)
+
+Seluruh resource dibuat dan dihapus dari Cloud Shell dengan satu skrip. Konfigurasi dan nilai yang dihasilkan (zona, IP, password database, image) disimpan di `~/skripsi.env`, tidak pernah di-commit.
+
+Isi minimal `~/skripsi.env`:
+
+```bash
+export PROJECT_ID=<project-id>
+export REGION=asia-southeast1
+export NTFY_TOPIC=<topik-ntfy>
+```
+
+| Resource | Spesifikasi |
+|---|---|
+| Generator | `n1-custom-4-8192`, Debian 12, Node sesuai `docker/Dockerfile`, k6 2.4.0, Ops Agent, service account `k6-generator` |
+| VM-S / VM-M / VM-L | `n1-custom-1-2048` / `n1-custom-2-4096` / `n1-custom-4-8192`, worker 1 / 2 / 4, Docker + Ops Agent, service account `backend-vm` |
+| Cloud Run | 1 vCPU, 2 GiB, min 0, max 20, concurrency 80, billing berbasis request, Direct VPC egress |
+| Cloud SQL | PostgreSQL 18 Enterprise, `db-custom-2-8192`, SSD 50 GB, zonal, hanya IP privat, di zona yang sama dengan VM |
+| Mock server | `e2-standard-2`, port 8090, tanpa database |
+
+Semua VM dan Cloud SQL ditempatkan di satu zona. Zona dipilih saat generator dibuat: bila kapasitas zona habis, skrip mencoba zona berikutnya di region yang sama.
+
+Urutan penelitian:
+
+```bash
+deploy/gcp/gcp.sh infra
+deploy/gcp/gcp.sh generator
+deploy/gcp/gcp.sh sql
+deploy/gcp/gcp.sh image
+deploy/gcp/gcp.sh mock
+deploy/gcp/gcp.sh config
+
+deploy/gcp/gcp.sh backends vm-s vm-l cloudrun
+deploy/gcp/gcp.sh config
+
+deploy/gcp/gcp.sh mock-set --delay 800
+
+deploy/gcp/gcp.sh mock-delete
+deploy/gcp/gcp.sh backends vm-m
+deploy/gcp/gcp.sh config
+```
+
+| Tahap | Perintah |
+|---|---|
+| Readiness check (mock, tanpa penundaan) | setelah `mock` dan `config` |
+| Kalibrasi pendahuluan (VM-S, VM-L) | setelah `backends vm-s vm-l cloudrun` dan `config` |
+| Pilot generator check (penundaan 800 ms) | setelah `mock-set --delay 800` |
+| Pengujian utama | setelah `mock-delete`, `backends vm-m`, dan `config` |
+
+VM-M dibuat setelah mock dihapus karena kuota proyek 12 vCPU (1 + 2 + 4 + 4 = 11 vCPU tanpa mock).
+
+`config` menyalin repo pada commit yang sama dengan Cloud Shell ke generator, membuat `.env` (koneksi Cloud SQL), dan menulis `experiment.json` dari `experiment.example.json` dengan alamat deployment yang ada. Nilai `rps` yang sudah diisi di generator tidak ditimpa. Jalankan ulang `config` setelah menambah deployment atau setelah `git pull` di Cloud Shell.
+
+Readiness check dan pilot generator check dijalankan di generator dengan runner yang sama terhadap mock server:
+
+```bash
+npm run bench -- --deployment mock --workload heavy --pattern steady --rps 10 --duration 3m --base-url http://<IP_mock>:8090
+npm run bench -- --deployment mock --workload heavy --pattern spike --rps <RPS_HEAVY> --duration 10m --base-url http://<IP_mock>:8090
+```
+
+Pada run terhadap mock, hanya `metrics.achieved_rps`, `metrics.dropped_iterations`, `metrics.vus_max`, dan `generator` yang dinilai. Mock tidak menulis ke database sehingga STR bernilai 0 dan verdict FAIL tidak bermakna. Generator dinyatakan siap bila status `VALID`, `dropped_iterations` = 0, target RPS tercapai, dan `generator.saturated` = `false`.
+
+`image` hanya berjalan bila tidak ada perubahan yang belum di-commit; tag image adalah hash commit dan digest disimpan sebagai `IMAGE_DIGEST` untuk freeze register.
+
+Lainnya:
+
+```bash
+deploy/gcp/gcp.sh status
+deploy/gcp/gcp.sh endpoints
+deploy/gcp/gcp.sh stop
+deploy/gcp/gcp.sh start
+deploy/gcp/gcp.sh down
+```
+
+`stop` menghentikan semua VM dan Cloud SQL di antara sesi pengujian; IP internal tetap sama setelah `start`. `down` menghapus semua resource berbiaya dan meminta konfirmasi; jaringan, service account, dan budget tetap ada. Nama instance Cloud SQL dibuat baru setiap kali (`umkm-db-<waktu>`) karena nama yang sudah dihapus tidak dapat langsung dipakai ulang.
