@@ -228,11 +228,15 @@ Urutan otomatis: reset baseline → verifikasi baseline → health check → (Cl
 | `--dataset-rps` | RPS puncak | R untuk jumlah pengguna, keranjang aktif, dan pesanan historis |
 | `--pre-vus` / `--max-vus` | ⌈RPS puncak × 10⌉ | Kapasitas eksekusi k6 (Persamaan 3.1) |
 | `--instance-count-cmd` | kosong | Perintah yang mencetak jumlah instance Cloud Run |
+| `--instance-metric-delay` | `180` | Jeda (detik) sebelum instance count pertama dibaca, mengikuti sampling 60 detik dan keterlambatan data hingga 120 detik pada metrik Cloud Run |
+| `--zero-wait-timeout` | `1800` | Batas tunggu (detik) instance Cloud Run kembali ke nol |
 | `--raw-metrics` | `1` | `0` untuk tidak menyimpan metrik mentah k6 |
 | `--generator-monitoring` | `auto` | `auto` membaca CPU/memori generator dari Cloud Monitoring bila runner berjalan di VM GCP; `off` untuk mematikan |
 | `--telemetry-wait` | `300` | Batas tunggu (detik) data Ops Agent masuk ke Cloud Monitoring |
 
 Hasil tersimpan di `data/runs/<RUN_ID>/`: `meta.json` (konfigurasi, versi, observation window), `k6-summary.json`, `k6-raw.json.gz`, `baseline-verify.json`, `postrun-verify.json`, `generator-telemetry.json` (hanya di VM GCP), log setiap tahap, dan `result.json`.
+
+Jumlah instance Cloud Run dibaca dengan `node runner/cloudrun-instances.js [--service backend] [--region asia-southeast1] [--window 300]`, yang mencetak nilai maksimum metrik `run.googleapis.com/container/instance_count` (state `active` + `idle`) selama 300 detik terakhir dan mencetak `0` bila tidak ada data instance pada rentang tersebut. Isi `deployments.cloudrun.instance_count_cmd` dengan `node runner/cloudrun-instances.js`. Syaratnya sama dengan telemetri generator: service account `roles/monitoring.viewer` dan scope `cloud-platform`.
 
 Kejenuhan load generator (Subbab 3.3.4) dibaca dari metrik Ops Agent `agent.googleapis.com/cpu/utilization` (100 − idle) dan `agent.googleapis.com/memory/percent_used` (state `used`), rata-rata per menit selama observation window. Syarat VM load generator: Ops Agent terpasang, service account memiliki peran `roles/monitoring.viewer`, dan access scope `cloud-platform`.
 

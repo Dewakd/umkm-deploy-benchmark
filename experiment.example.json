@@ -19,7 +19,7 @@
     },
     "cloudrun": {
       "base_url": "http://localhost:8080",
-      "instance_count_cmd": ""
+      "instance_count_cmd": "node runner/cloudrun-instances.js"
     }
   },
   "calibration": {

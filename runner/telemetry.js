@@ -2,9 +2,9 @@ export const CPU_LIMIT = 80;
 export const MEMORY_LIMIT = 90;
 
 const METADATA = `http://${process.env.GCE_METADATA_HOST || 'metadata.google.internal'}/computeMetadata/v1`;
-const MONITORING = (process.env.MONITORING_API_URL || 'https://monitoring.googleapis.com').replace(/\/$/, '');
+export const MONITORING = (process.env.MONITORING_API_URL || 'https://monitoring.googleapis.com').replace(/\/$/, '');
 
-async function metadata(path) {
+export async function metadata(path) {
   const r = await fetch(`${METADATA}/${path}`, { headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(2000) });
   if (!r.ok) throw new Error(`metadata ${path}: HTTP ${r.status}`);
   return r.text();
@@ -24,7 +24,7 @@ export async function detectGenerator() {
   }
 }
 
-async function token() {
+export async function token() {
   return JSON.parse(await metadata('instance/service-accounts/default/token')).access_token;
 }
 

@@ -29,6 +29,7 @@ const cfg = {
   k6: String(opt('k6', 'K6_BIN', 'k6')),
   instanceCountCmd: opt('instance-count-cmd', 'INSTANCE_COUNT_CMD', ''),
   zeroWaitTimeoutS: Number(opt('zero-wait-timeout', 'ZERO_WAIT_TIMEOUT_S', 1800)),
+  instanceMetricDelayS: Number(opt('instance-metric-delay', 'INSTANCE_METRIC_DELAY_S', 180)),
   rawMetrics: String(opt('raw-metrics', 'RAW_METRICS', '1')) !== '0',
   generatorMonitoring: String(opt('generator-monitoring', 'GENERATOR_MONITORING', 'auto')),
   telemetryWaitS: Number(opt('telemetry-wait', 'TELEMETRY_WAIT_S', 300)),
@@ -92,6 +93,8 @@ async function healthCheck() {
 
 async function waitZeroInstances() {
   const deadline = Date.now() + cfg.zeroWaitTimeoutS * 1000;
+  log('menunggu_metrik_instance', { delay_s: cfg.instanceMetricDelayS });
+  await new Promise((res) => setTimeout(res, cfg.instanceMetricDelayS * 1000));
   while (Date.now() < deadline) {
     const r = spawnSync('sh', ['-c', cfg.instanceCountCmd], { cwd: ROOT, encoding: 'utf8' });
     const n = Number(String(r.stdout).trim());
