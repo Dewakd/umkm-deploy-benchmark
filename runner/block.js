@@ -49,23 +49,32 @@ function requireVm() {
   return vm;
 }
 
+function requireWorkload() {
+  const w = String(args.workload ?? 'heavy');
+  if (!WORKLOADS.includes(w)) fail(`--workload harus salah satu dari: ${WORKLOADS.join(', ')}`);
+  return w;
+}
+
 async function plan() {
   const kind = String(args.phase ?? '');
   const { path, cfg } = await loadConfig();
   let phase;
   let conditions;
   let vm = null;
+  let workload = null;
   if (kind === 'steady') {
     phase = 'steady';
     conditions = DEPLOYMENTS.flatMap((d) => WORKLOADS.map((w) => ({ deployment: d, workload: w, pattern: 'steady' })));
   } else if (kind === 'dynamic') {
     vm = requireVm();
-    phase = 'dynamic';
-    conditions = [vm, 'cloudrun'].flatMap((d) => ['rampup', 'spike'].map((p) => ({ deployment: d, workload: 'heavy', pattern: p })));
+    workload = requireWorkload();
+    phase = workload === 'heavy' ? 'dynamic' : `dynamic-${workload}`;
+    conditions = [vm, 'cloudrun'].flatMap((d) => ['rampup', 'spike'].map((p) => ({ deployment: d, workload, pattern: p })));
   } else if (kind === 'escalation') {
     vm = requireVm();
-    phase = `escalation-${vm}`;
-    conditions = ['rampup', 'spike'].map((p) => ({ deployment: vm, workload: 'heavy', pattern: p }));
+    workload = requireWorkload();
+    phase = workload === 'heavy' ? `escalation-${vm}` : `escalation-${vm}-${workload}`;
+    conditions = ['rampup', 'spike'].map((p) => ({ deployment: vm, workload, pattern: p }));
   } else {
     fail('--phase wajib diisi: steady, dynamic, atau escalation');
   }
@@ -93,6 +102,7 @@ async function plan() {
     phase,
     kind,
     comparator_vm: vm,
+    dynamic_workload: workload,
     seed,
     blocks: BLOCKS,
     max_invalid: MAX_INVALID,
