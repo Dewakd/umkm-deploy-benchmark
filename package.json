@@ -25,7 +25,8 @@
     "analyze:results": "node analysis/results.js",
     "analyze:cost": "node analysis/cost.js",
     "analyze:resources": "node analysis/resources.js",
-    "analyze:timeline": "node analysis/timeline.js"
+    "analyze:timeline": "node analysis/timeline.js",
+    "analyze:billing": "node analysis/billing-check.js"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
