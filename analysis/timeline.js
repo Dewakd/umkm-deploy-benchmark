@@ -8,6 +8,8 @@ const o = options({
   project: { type: 'string', default: process.env.GOOGLE_CLOUD_PROJECT || 'thesis-517217' },
   dataset: { type: 'string', default: 'research_logs' },
   phases: { type: 'string', default: 'dynamic-medium,dynamic' },
+  workloads: { type: 'string', default: '' },
+  name: { type: 'string', default: 'timeline' },
   'sql-instance': { type: 'string', default: 'umkm-db-202612160835' },
   service: { type: 'string', default: 'backend' },
   region: { type: 'string', default: 'asia-southeast1' },
@@ -15,8 +17,9 @@ const o = options({
 if (!o.data) fail('--data wajib diisi: folder data hasil ekstrak arsip (berisi runs/)');
 
 const phases = o.phases.split(',').map((s) => s.trim()).filter(Boolean);
-const runs = (await loadRuns(o.data)).filter((r) => phases.includes(r.phase) && r.result.status === 'VALID');
-if (!runs.length) fail(`Tidak ada run VALID untuk fase: ${phases.join(', ')}`);
+const workloads = o.workloads.split(',').map((s) => s.trim()).filter(Boolean);
+const runs = (await loadRuns(o.data)).filter((r) => phases.includes(r.phase) && r.result.status === 'VALID' && (!workloads.length || workloads.includes(r.workload)));
+if (!runs.length) fail(`Tidak ada run VALID untuk fase: ${phases.join(', ')}${workloads.length ? ` dan workload: ${workloads.join(', ')}` : ''}`);
 const MINUTES = D_RUN_S / 60;
 const token = accessToken();
 
@@ -154,8 +157,8 @@ const cond = sortConditions([...groups.entries()].map(([key, rs]) => {
   return row;
 }).sort((a, b) => a.menit - b.menit));
 
-await writeCsv(join(o.out, 'timeline-per-menit.csv'), rows);
-await writeCsv(join(o.out, 'timeline-per-kondisi.csv'), cond);
+await writeCsv(join(o.out, `${o.name}-per-menit.csv`), rows);
+await writeCsv(join(o.out, `${o.name}-per-kondisi.csv`), cond);
 
 const f = (x, d = 1) => (x === null || x === undefined || !Number.isFinite(x) ? '-' : Number(x).toFixed(d));
 for (const key of [...new Set(cond.map((c) => `${c.phase}|${c.deployment}|${c.workload}|${c.pattern}`))]) {
@@ -173,4 +176,4 @@ for (const key of [...new Set(cond.map((c) => `${c.phase}|${c.deployment}|${c.wo
     instance: f(c.cloudrun_instance, 0),
   })));
 }
-console.log(`\nTersimpan di ${o.out}: timeline-per-menit.csv, timeline-per-kondisi.csv`);
+console.log(`\nTersimpan di ${o.out}: ${o.name}-per-menit.csv, ${o.name}-per-kondisi.csv`);
