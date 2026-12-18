@@ -23,7 +23,8 @@
     "notify-test": "node --env-file-if-exists=.env runner/notify.js",
     "pricing": "node --env-file-if-exists=.env analysis/pricing-snapshot.js",
     "analyze:results": "node analysis/results.js",
-    "analyze:cost": "node analysis/cost.js"
+    "analyze:cost": "node analysis/cost.js",
+    "analyze:resources": "node analysis/resources.js"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

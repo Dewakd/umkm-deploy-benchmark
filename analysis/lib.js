@@ -116,6 +116,16 @@ export function feasibility(runs) {
     });
 }
 
+export function sortConditions(rows) {
+  const k = (g) => [PHASES.indexOf(g.phase), WORKLOADS.indexOf(g.workload), PATTERNS.indexOf(g.pattern), DEPLOYMENTS.indexOf(g.deployment)];
+  return [...rows].sort((a, b) => {
+    const x = k(a);
+    const y = k(b);
+    for (let i = 0; i < x.length; i += 1) if (x[i] !== y[i]) return x[i] - y[i];
+    return 0;
+  });
+}
+
 function cell(v) {
   if (v === null || v === undefined || (typeof v === 'number' && !Number.isFinite(v))) return '';
   const s = typeof v === 'number' ? String(Number.isInteger(v) ? v : Number(v.toPrecision(10))) : String(v);

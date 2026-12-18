@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import {
-  options, fail, loadRuns, feasibility, writeCsv, median, minOf, maxOf, loadPricing, accessToken, timeSeries, shiftIso,
+  options, fail, loadRuns, feasibility, writeCsv, median, minOf, maxOf, loadPricing, accessToken, timeSeries, shiftIso, sortConditions,
   SPECS, DATABASE_SPEC, VMS, WORKLOADS, PHASES, D_RUN_S, HOURS_720, HOURS_PER_MONTH,
 } from './lib.js';
 
@@ -91,7 +91,7 @@ for (const row of rows) {
   if (!groups.has(key)) groups.set(key, []);
   groups.get(key).push(row);
 }
-const condRows = [...groups.entries()].map(([key, rs]) => {
+const condRows = sortConditions([...groups.entries()].map(([key, rs]) => {
   const [phase, deployment, workload, pattern] = key.split('|');
   const c = rs.map((x) => x.biaya_usd);
   return {
@@ -110,7 +110,7 @@ const condRows = [...groups.entries()].map(([key, rs]) => {
     biaya_per_transaksi_median_usd: median(rs.map((x) => x.biaya_per_transaksi_usd)),
     billable_instance_s_median: median(rs.map((x) => x.billable_instance_s)),
   };
-});
+}));
 
 const beRows = WORKLOADS.map((w) => {
   const vm = VMS.find((v) => statusOf('steady', v, w, 'steady') === 'LAYAK') ?? null;
