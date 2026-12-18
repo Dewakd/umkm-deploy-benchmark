@@ -1,0 +1,262 @@
+import argparse
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import pandas as pd
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from matplotlib.ticker import FuncFormatter, FixedLocator, NullLocator
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--data", required=True)
+ap.add_argument("--out", required=True)
+a = ap.parse_args()
+D = Path(a.data)
+O = Path(a.out)
+O.mkdir(parents=True, exist_ok=True)
+
+TEXT = "#191919"
+TEXT2 = "#666666"
+GRID = "#e6e6e6"
+REF = "#666666"
+COL = {"vm-s": "#519ced", "vm-m": "#1b64be", "vm-l": "#0e3d7e", "cloudrun": "#f47230"}
+NAME = {"vm-s": "VM-S", "vm-m": "VM-M", "vm-l": "VM-L", "cloudrun": "Cloud Run"}
+WNAME = {"light": "Light", "medium": "Medium", "heavy": "Heavy"}
+DEPS = ["vm-s", "vm-m", "vm-l", "cloudrun"]
+WL = ["light", "medium", "heavy"]
+COMP = {"request": "#00b894", "cpu": "#6a4ce2", "mem": "#ee7fac"}
+W = 6.3
+
+plt.rcParams.update({
+    "font.family": "sans-serif",
+    "font.sans-serif": ["Arial", "Liberation Sans", "DejaVu Sans"],
+    "font.size": 9,
+    "axes.edgecolor": GRID,
+    "axes.labelcolor": TEXT2,
+    "axes.titlesize": 9.5,
+    "axes.titleweight": "bold",
+    "axes.titlecolor": TEXT,
+    "axes.titlelocation": "left",
+    "xtick.color": TEXT2,
+    "ytick.color": TEXT2,
+    "xtick.labelcolor": TEXT2,
+    "ytick.labelcolor": TEXT2,
+    "text.color": TEXT,
+    "legend.frameon": False,
+    "legend.fontsize": 8.5,
+    "savefig.dpi": 300,
+    "savefig.bbox": "tight",
+    "savefig.pad_inches": 0.08,
+})
+
+
+def num(x, d=0):
+    s = f"{x:,.{d}f}"
+    return s.replace(",", "§").replace(".", ",").replace("§", ".")
+
+
+def tidy(ax, grid="y"):
+    for s in ["top", "right"]:
+        ax.spines[s].set_visible(False)
+    ax.spines["left"].set_color(GRID)
+    ax.spines["bottom"].set_color(GRID)
+    ax.tick_params(length=0)
+    if grid:
+        ax.grid(axis=grid, color=GRID, linewidth=0.8)
+        ax.set_axisbelow(True)
+
+
+def save(fig, name):
+    fig.savefig(O / name)
+    plt.close(fig)
+    print(O / name)
+
+
+runs = pd.read_csv(D / "runs.csv")
+kel = pd.read_csv(D / "kelayakan.csv")
+cost = pd.read_csv(D / "biaya-per-kondisi.csv")
+crun = pd.read_csv(D / "biaya-per-run.csv")
+be = pd.read_csv(D / "titik-impas.csv")
+be = be[be.workload.isin(["light", "medium"])]
+res = pd.read_csv(D / "sumber-daya-per-kondisi.csv")
+tl = pd.read_csv(D / "timeline-per-kondisi.csv")
+bill = pd.read_csv(D / "validasi-billing-per-jam.csv")
+
+steady = runs[(runs.phase == "steady") & (runs.status == "VALID")]
+fig, axes = plt.subplots(3, 1, figsize=(W, 4.6), sharex=True)
+for ax, w in zip(axes, WL):
+    tidy(ax, "x")
+    for i, d in enumerate(DEPS):
+        r = steady[(steady.deployment == d) & (steady.workload == w)].sort_values("block")
+        y = [i + (j - 2) * 0.09 for j in range(len(r))]
+        ax.scatter(r.p95_ms, y, s=30, color=COL[d], edgecolor="white", linewidth=1, zorder=3)
+    ax.axvline(800, color=REF, linewidth=1.2, linestyle=(0, (6, 4)), zorder=2)
+    labels = []
+    for d in DEPS:
+        k = kel[(kel.phase == "steady") & (kel.deployment == d) & (kel.workload == w)].iloc[0]
+        labels.append(f"{NAME[d]}  ({k.pass_per_valid} PASS)")
+    ax.set_yticks(range(4), labels)
+    ax.set_ylim(3.6, -0.6)
+    ax.set_title(WNAME[w], pad=4)
+    ax.set_xscale("log")
+    ax.set_xlim(7, 20000)
+ticks = [10, 30, 100, 300, 800, 3000, 10000]
+axes[-1].xaxis.set_major_locator(FixedLocator(ticks))
+axes[-1].xaxis.set_minor_locator(NullLocator())
+axes[-1].xaxis.set_major_formatter(FuncFormatter(lambda v, p: num(v)))
+axes[-1].set_xlabel("p95 latency per run (ms, skala logaritmik)")
+axes[0].text(800, -0.95, " ambang 800 ms", color=TEXT2, fontsize=8, va="bottom")
+axes[2].text(10000, 3.55, "batas timeout 10.000 ms ", color=TEXT2, fontsize=8, ha="right", va="bottom")
+fig.tight_layout(h_pad=0.8)
+save(fig, "g01-p95-steady.png")
+
+fig, ax = plt.subplots(figsize=(W, 2.9))
+tidy(ax, "y")
+bw = 0.19
+for wi, w in enumerate(["light", "medium"]):
+    for di, d in enumerate(DEPS):
+        v = cost[(cost.phase == "steady") & (cost.deployment == d) & (cost.workload == w)].biaya_median_usd.iloc[0]
+        x = wi + (di - 1.5) * (bw + 0.02)
+        ax.bar(x, v, width=bw, color=COL[d], zorder=3)
+        ax.text(x, v + 0.0012, num(v, 4), ha="center", va="bottom", fontsize=7.5, color=TEXT)
+ax.set_xticks([0, 1], ["Light (40 RPS)", "Medium (160 RPS)"])
+ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p: num(v, 2)))
+ax.set_ylabel("Biaya per run 10 menit (US$)")
+ax.set_ylim(0, 0.072)
+ax.legend(handles=[Patch(color=COL[d], label=NAME[d]) for d in DEPS], ncol=4, loc="upper left", bbox_to_anchor=(0, 1.12))
+fig.tight_layout()
+save(fig, "g02-biaya-per-run.png")
+
+cr = crun[(crun.phase == "steady") & (crun.deployment == "cloudrun") & (crun.workload.isin(["light", "medium"]))]
+comp = cr.groupby("workload")[["biaya_request_usd", "biaya_cpu_usd", "biaya_memori_usd", "biaya_usd"]].median()
+fig, ax = plt.subplots(figsize=(W, 1.9))
+tidy(ax, "x")
+keys = [("biaya_request_usd", "request", "Request"), ("biaya_cpu_usd", "cpu", "CPU"), ("biaya_memori_usd", "mem", "Memori")]
+for yi, w in enumerate(["light", "medium"]):
+    left = 0
+    tot = comp.loc[w, "biaya_usd"]
+    for c, k, lab in keys:
+        v = comp.loc[w, c]
+        ax.barh(yi, v - 0.0003, left=left, height=0.5, color=COMP[k], zorder=3)
+        share = v / tot * 100
+        if v > 0.0035:
+            ax.text(left + v / 2, yi, f"{num(share, 0)}%", ha="center", va="center", fontsize=8, color="#191919" if k != "cpu" else "white")
+        left += v
+    ax.text(left + 0.0008, yi, f"US${num(tot, 4)}", va="center", fontsize=8, color=TEXT)
+ax.set_yticks([0, 1], ["Light", "Medium"])
+ax.set_ylim(1.6, -0.6)
+ax.set_xlim(0, 0.075)
+ax.xaxis.set_major_formatter(FuncFormatter(lambda v, p: num(v, 2)))
+ax.set_xlabel("Biaya per run Cloud Run (US$, median 5 run)")
+ax.legend(handles=[Patch(color=COMP[k], label=lab) for _, k, lab in keys], ncol=3, loc="lower left", bbox_to_anchor=(0, 1.0))
+fig.tight_layout()
+save(fig, "g03-komposisi-biaya-cloudrun.png")
+
+fig, ax = plt.subplots(figsize=(W, 3.2))
+tidy(ax, "y")
+vm = be.biaya_vm_720_jam_usd.iloc[0]
+ax.plot([0, 720], [vm, vm], color=COL["vm-s"], linewidth=2, solid_capstyle="round", zorder=3)
+style = {"light": (0, (5, 3)), "medium": "solid"}
+for _, r in be.iterrows():
+    rate = r.laju_cloudrun_median_per_jam_usd
+    ax.plot([0, 720], [0, rate * 720], color=COL["cloudrun"], linewidth=2, linestyle=style[r.workload], solid_capstyle="round", dash_capstyle="butt", zorder=3)
+    h = r.titik_impas_jam
+    ax.scatter([h], [vm], s=40, color=TEXT, edgecolor="white", linewidth=1.5, zorder=4)
+    off, ha, va = ((-6, 6), "right", "bottom") if r.workload == "medium" else ((6, -6), "left", "top")
+    ax.annotate(f"{num(h, 1)} jam", (h, vm), xytext=off, textcoords="offset points", ha=ha, va=va, fontsize=8, color=TEXT)
+    ax.text(722, rate * 720, f" Cloud Run {WNAME[r.workload]}\n US${num(rate, 4)}/jam", va="center", fontsize=8, color=TEXT)
+ax.text(722, vm, f" VM-S\n US${num(vm, 2)}/720 jam", va="center", fontsize=8, color=TEXT)
+ax.set_xlim(0, 720)
+ax.set_ylim(0, 290)
+ax.set_xticks([0, 120, 240, 360, 480, 600, 720])
+ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p: num(v)))
+ax.set_xlabel("Jam aktif dalam rentang 720 jam")
+ax.set_ylabel("Biaya kumulatif (US$)")
+fig.tight_layout()
+save(fig, "g04-titik-impas.png")
+
+m = tl[tl.phase == "dynamic-medium"]
+fig, axes = plt.subplots(3, 2, figsize=(W, 5.4), sharex=True, gridspec_kw={"height_ratios": [1, 1.2, 0.8]})
+for ci, (p, pname) in enumerate([("rampup", "Ramp-up"), ("spike", "Spike")]):
+    sub = {d: m[(m.deployment == d) & (m.pattern == p)].sort_values("menit") for d in ["vm-s", "cloudrun"]}
+    a0, a1, a2 = axes[0, ci], axes[1, ci], axes[2, ci]
+    for ax in (a0, a1, a2):
+        tidy(ax, "y")
+    t = sub["vm-s"]
+    a0.step(t.menit, t.target_rps_jadwal, where="mid", color=TEXT2, linewidth=1.5)
+    a0.fill_between(t.menit, t.target_rps_jadwal, step="mid", color=TEXT2, alpha=0.08, linewidth=0)
+    a0.set_title(pname, pad=4)
+    a0.set_ylim(0, 360)
+    for d in ["vm-s", "cloudrun"]:
+        s = sub[d]
+        a1.plot(s.menit, s.app_p95_ms, color=COL[d], linewidth=2, marker="o", markersize=4, markeredgecolor="white", markeredgewidth=1, zorder=3)
+    a1.set_ylim(0, 25)
+    s = sub["cloudrun"]
+    a2.step(s.menit, s.cloudrun_instance, where="mid", color=COL["cloudrun"], linewidth=2)
+    a2.set_ylim(0, 6)
+    a2.set_xticks(range(1, 11))
+    a2.set_xlabel("Menit ke-")
+    if ci == 0:
+        a0.set_ylabel("Target RPS")
+        a1.set_ylabel("p95 server (ms)")
+        a2.set_ylabel("Instance\nCloud Run")
+    else:
+        for ax in (a0, a1, a2):
+            ax.tick_params(labelleft=False)
+axes[1, 1].legend(handles=[Line2D([], [], color=COL[d], linewidth=2, marker="o", markersize=4, label=NAME[d]) for d in ["vm-s", "cloudrun"]], loc="lower right")
+fig.tight_layout(h_pad=0.6, w_pad=1.2)
+save(fig, "g05-timeline-dinamis-medium.png")
+
+rs = res[res.phase == "steady"]
+fig, axes = plt.subplots(1, 2, figsize=(W, 3.1))
+bw = 0.19
+for ax, col, lab, top, dec in [
+    (axes[0], "sql_cpu_mean_median_pct", "CPU Cloud SQL rata-rata (%)", 100, 0),
+    (axes[1], "sql_koneksi_max_median", "Koneksi database maksimum", 115, 0),
+]:
+    tidy(ax, "y")
+    for wi, w in enumerate(WL):
+        for di, d in enumerate(DEPS):
+            v = rs[(rs.deployment == d) & (rs.workload == w)][col].iloc[0]
+            x = wi + (di - 1.5) * (bw + 0.02)
+            ax.bar(x, v, width=bw, color=COL[d], zorder=3)
+            if w == "heavy":
+                ax.text(x, v + top * 0.015, num(v, dec), ha="center", va="bottom", fontsize=7.5, color=TEXT)
+    ax.set_xticks(range(3), [WNAME[w] for w in WL])
+    ax.set_ylim(0, top)
+    ax.set_title(lab, pad=4)
+fig.legend(handles=[Patch(color=COL[d], label=NAME[d]) for d in DEPS], ncol=4, loc="upper left", bbox_to_anchor=(0.01, 1.0))
+fig.tight_layout(rect=(0, 0, 1, 0.9), w_pad=2)
+save(fig, "g06-sumber-daya-database.png")
+
+dh = runs[(runs.phase == "dynamic") & (runs.deployment == "cloudrun")]
+skip = set(dh.window_start.str[:13]) | set(dh.window_end.str[:13])
+bill = bill[((bill.billing_vcpu_s > 50) | (bill.monitoring_vcpu_s > 50)) & ~bill.jam_utc.isin(skip)].sort_values("jam_utc").reset_index(drop=True)
+reject = {"2026-12-16T18", "2026-12-16T19", "2026-12-16T20", "2026-12-17T01", "2026-12-17T03", "2026-12-17T07"}
+bill["tolak"] = bill.jam_utc.isin(reject)
+labels = [f"{int(j[8:10])} Des {j[11:13]}.00" for j in bill.jam_utc]
+fig, axes = plt.subplots(2, 1, figsize=(W, 4.2), sharex=True)
+for ax, col, lab, lim in [
+    (axes[0], "selisih_vcpu_pct", "vCPU-detik", (-25, 10)),
+    (axes[1], "selisih_request_pct", "Request", (-3, 14)),
+]:
+    tidy(ax, "y")
+    ax.axhline(0, color=REF, linewidth=1.2, linestyle=(0, (6, 4)), zorder=2)
+    n = bill[~bill.tolak]
+    t = bill[bill.tolak]
+    ax.scatter(n.index, n[col], s=30, color=COL["cloudrun"], edgecolor="white", linewidth=1, zorder=3)
+    ax.scatter(t.index, t[col], s=30, facecolor="white", edgecolor=COL["cloudrun"], linewidth=1.5, zorder=3)
+    ax.set_ylim(*lim)
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p: f"{num(v)}%"))
+    ax.set_title(f"{lab}: selisih Cloud Monitoring terhadap Cloud Billing Export", pad=4)
+axes[1].set_xticks(bill.index, labels, rotation=90, fontsize=7)
+axes[1].set_xlabel("Jam (UTC)")
+fig.legend(handles=[
+    Line2D([], [], linestyle="none", marker="o", markersize=6, color=COL["cloudrun"], markeredgecolor="white", label="Jam tanpa penolakan request"),
+    Line2D([], [], linestyle="none", marker="o", markersize=6, markerfacecolor="white", markeredgecolor=COL["cloudrun"], label="Jam dengan penolakan 429"),
+], loc="upper left", bbox_to_anchor=(0.01, 1.0), fontsize=8, ncol=2)
+fig.tight_layout(rect=(0, 0, 1, 0.94), h_pad=0.8)
+save(fig, "g07-validasi-billing.png")
