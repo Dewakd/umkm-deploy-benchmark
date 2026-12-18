@@ -53,13 +53,13 @@ function toBase(unit, amount, k) {
 const hours = new Map();
 const unknown = new Set();
 const ensure = (h) => {
-  if (!hours.has(h)) hours.set(h, { jam_utc: h, billing_vcpu_s: 0, billing_gib_s: 0, billing_requests: 0, billing_cost_usd: 0, monitoring_vcpu_s: 0, monitoring_gib_s: 0, monitoring_requests: 0, run_cloudrun: 0 });
+  if (!hours.has(h)) hours.set(h, { jam_utc: h, billing_vcpu_s: 0, billing_gib_s: 0, billing_requests: 0, billing_cost_idr: 0, monitoring_vcpu_s: 0, monitoring_gib_s: 0, monitoring_requests: 0, run_cloudrun: 0 });
   return hours.get(h);
 };
 for (const r of billingRows) {
   const k = kind(r.sku);
   const h = ensure(r.jam);
-  h.billing_cost_usd += Number(r.cost);
+  h.billing_cost_idr += Number(r.cost);
   if (!k) {
     if (Number(r.amount) > 0) unknown.add(`${r.sku} (${r.unit})`);
     continue;
@@ -107,7 +107,7 @@ const totals = [
     billing_requests: sum('billing_requests', rs),
     monitoring_requests: sum('monitoring_requests', rs),
     selisih_request_pct: pct(sum('monitoring_requests', rs), sum('billing_requests', rs)),
-    billing_cost_usd: sum('billing_cost_usd', rs),
+    billing_cost_idr: sum('billing_cost_idr', rs),
   };
 });
 
@@ -118,5 +118,5 @@ const f = (x, d = 1) => (x === null || x === undefined || !Number.isFinite(x) ? 
 console.log(`Periode: ${iso(startMs)} sampai ${iso(endMs)} (UTC). Run Cloud Run VALID: ${runs.length}.`);
 if (unknown.size) console.log(`SKU Cloud Run lain di billing (tidak dibandingkan): ${[...unknown].join('; ')}`);
 console.table(rows.map((h) => ({ 'jam UTC': h.jam_utc, run: h.run_cloudrun, 'vCPU-s billing': f(h.billing_vcpu_s, 0), 'vCPU-s monitoring': f(h.monitoring_vcpu_s, 0), 'selisih vCPU (%)': f(h.selisih_vcpu_pct, 2), 'request billing': f(h.billing_requests, 0), 'request monitoring': f(h.monitoring_requests, 0), 'selisih req (%)': f(h.selisih_request_pct, 2) })));
-console.table(totals.map((t) => ({ cakupan: t.cakupan, jam: t.jam, 'selisih vCPU-s (%)': f(t.selisih_vcpu_pct, 2), 'selisih GiB-s (%)': f(t.selisih_gib_pct, 2), 'selisih request (%)': f(t.selisih_request_pct, 2), 'biaya billing (USD)': f(t.billing_cost_usd, 4) })));
+console.table(totals.map((t) => ({ cakupan: t.cakupan, jam: t.jam, 'selisih vCPU-s (%)': f(t.selisih_vcpu_pct, 2), 'selisih GiB-s (%)': f(t.selisih_gib_pct, 2), 'selisih request (%)': f(t.selisih_request_pct, 2), 'biaya billing (IDR, mata uang akun)': f(t.billing_cost_idr, 4) })));
 console.log(`Tersimpan di ${o.out}: validasi-billing-per-jam.csv, validasi-billing-total.csv`);
