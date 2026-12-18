@@ -260,3 +260,65 @@ fig.legend(handles=[
 ], loc="upper left", bbox_to_anchor=(0.01, 1.0), fontsize=8, ncol=2)
 fig.tight_layout(rect=(0, 0, 1, 0.94), h_pad=0.8)
 save(fig, "g07-validasi-billing.png")
+
+fm = D / "timeline-steady-heavy-per-kondisi.csv"
+if fm.exists():
+    h = pd.read_csv(fm)
+    h["gagal_pct"] = (h.app_err5xx / (h.app_rps * 60) * 100).where(h.deployment != "cloudrun", h.frontend_err4xx / (h.frontend_rps * 60) * 100)
+    fig, axes = plt.subplots(2, 2, figsize=(W, 4.9), sharex=True)
+    panels = [
+        (axes[0, 0], "sql_cpu_pct", "CPU Cloud SQL (%)", (0, 105), False),
+        (axes[0, 1], "sql_koneksi", "Koneksi database", (0, 115), False),
+        (axes[1, 0], "app_p95_ms", "p95 sisi server (ms, skala logaritmik)", (100, 40000), True),
+        (axes[1, 1], "gagal_pct", "Request gagal atau ditolak (%)", (0, 40), False),
+    ]
+    for ax, col, lab, lim, logy in panels:
+        tidy(ax, "y")
+        for d in DEPS:
+            s = h[h.deployment == d].sort_values("menit")
+            ax.plot(s.menit, s[col], color=COL[d], linewidth=2, marker="o", markersize=3.5, markeredgecolor="white", markeredgewidth=0.8, zorder=3)
+        ax.set_title(lab, pad=4)
+        ax.set_ylim(*lim)
+        if logy:
+            ax.set_yscale("log")
+            ax.yaxis.set_major_locator(FixedLocator([100, 300, 1000, 3000, 10000, 30000]))
+            ax.yaxis.set_minor_locator(NullLocator())
+            ax.axhline(800, color=REF, linewidth=1.2, linestyle=(0, (6, 4)), zorder=2)
+            ax.text(0.7, 860, "ambang 800 ms", color=TEXT2, fontsize=7.5, va="bottom")
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p: num(v)))
+        ax.set_xlim(0.6, 10.4 if not logy else 10.4)
+    last = h[h.menit == 10].set_index("deployment")
+    nudge = {"vm-s": -3, "vm-m": 3, "vm-l": 0, "cloudrun": 0}
+    for d in DEPS:
+        axes[0, 1].text(10.3, last.loc[d, "sql_koneksi"] + nudge[d], f" {num(last.loc[d, 'sql_koneksi'])}", va="center", fontsize=7.5, color=TEXT)
+    for ax in axes[1]:
+        ax.set_xticks(range(1, 11))
+        ax.set_xlabel("Menit ke-")
+    fig.legend(handles=[Line2D([], [], color=COL[d], linewidth=2, marker="o", markersize=4, label=NAME[d]) for d in DEPS], ncol=4, loc="upper left", bbox_to_anchor=(0.01, 1.0))
+    fig.tight_layout(rect=(0, 0, 1, 0.94), h_pad=1.0, w_pad=1.5)
+    save(fig, "g08-timeline-steady-heavy.png")
+
+pm = runs[(runs.workload == "medium") & (runs.deployment.isin(["vm-s", "cloudrun"])) & (runs.status == "VALID") & (runs.phase.isin(["steady", "dynamic-medium"]))]
+cm = crun[(crun.workload == "medium") & (crun.deployment.isin(["vm-s", "cloudrun"])) & (crun.phase.isin(["steady", "dynamic-medium"]))]
+pats = [("steady", "Steady"), ("rampup", "Ramp-up"), ("spike", "Spike")]
+fig, axes = plt.subplots(1, 2, figsize=(W, 2.8))
+for ax, df, col, lab, top, dec in [
+    (axes[0], pm, "p95_ms", "p95 latency per run (ms)", 34, 0),
+    (axes[1], cm, "biaya_usd", "Biaya per run (US$)", 0.075, 3),
+]:
+    tidy(ax, "y")
+    for pi, (p, _) in enumerate(pats):
+        for di, d in enumerate(["vm-s", "cloudrun"]):
+            v = df[(df.pattern == p) & (df.deployment == d)][col].sort_values().to_numpy()
+            x = [pi + (di - 0.5) * 0.4 + (j - 2) * 0.045 for j in range(len(v))]
+            ax.scatter(x, v, s=26, color=COL[d], edgecolor="white", linewidth=1, zorder=3)
+            med = float(pd.Series(v).median())
+            ax.text(pi + (di - 0.5) * 0.4, v.max() + top * 0.035, num(med, 1 if dec == 0 else 4), ha="center", va="bottom", fontsize=7.5, color=TEXT)
+    ax.set_xticks(range(3), [n for _, n in pats])
+    ax.set_xlim(-0.6, 2.6)
+    ax.set_ylim(0, top)
+    ax.set_title(lab, pad=4)
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p, dec=dec: num(v, 0 if dec == 0 else 2)))
+fig.legend(handles=[Line2D([], [], linestyle="none", marker="o", markersize=6, color=COL[d], markeredgecolor="white", label=NAME[d]) for d in ["vm-s", "cloudrun"]] + [Line2D([], [], linestyle="none", label="angka = median 5 run")], ncol=3, loc="upper left", bbox_to_anchor=(0.01, 1.0))
+fig.tight_layout(rect=(0, 0, 1, 0.9), w_pad=2)
+save(fig, "g09-pola-trafik-medium.png")
