@@ -1,0 +1,176 @@
+[
+  {
+    "export_time": "2026-12-17 20:29:23", 
+    "layanan": "Cloud Run", 
+    "list_price": {
+      "aggregation_info": {
+        "aggregation_interval": "MONTHLY", 
+        "aggregation_level": "ACCOUNT"
+      }, 
+      "tiered_rates": [
+        {
+          "account_currency_amount": "0.0", 
+          "pricing_unit_quantity": "1000000.0", 
+          "start_usage_amount": "0.0", 
+          "usd_amount": "0.0"
+        }, 
+        {
+          "account_currency_amount": "7345.399989165", 
+          "pricing_unit_quantity": "1000000.0", 
+          "start_usage_amount": "2000000.0", 
+          "usd_amount": "0.4"
+        }
+      ]
+    }, 
+    "pricing_unit": "COUNT", 
+    "sku": "Requests", 
+    "sku_id": "2DA5-55D3-E679"
+  }, 
+  {
+    "export_time": "2026-12-17 20:29:23", 
+    "layanan": "Cloud Run", 
+    "list_price": {
+      "aggregation_info": {
+        "aggregation_interval": "MONTHLY", 
+        "aggregation_level": "ACCOUNT"
+      }, 
+      "tiered_rates": [
+        {
+          "account_currency_amount": "0.617013599", 
+          "pricing_unit_quantity": "1.0", 
+          "start_usage_amount": "0.0", 
+          "usd_amount": "3.36E-5"
+        }
+      ]
+    }, 
+    "pricing_unit": "SECOND", 
+    "sku": "Services CPU Tier 2  (Request-based billing)", 
+    "sku_id": "085C-A237-027A"
+  }, 
+  {
+    "export_time": "2026-12-17 20:29:23", 
+    "layanan": "Cloud Run", 
+    "list_price": {
+      "aggregation_info": {
+        "aggregation_interval": "MONTHLY", 
+        "aggregation_level": "ACCOUNT"
+      }, 
+      "tiered_rates": [
+        {
+          "account_currency_amount": "0.064272249", 
+          "pricing_unit_quantity": "1.0", 
+          "start_usage_amount": "0.0", 
+          "usd_amount": "3.5E-6"
+        }
+      ]
+    }, 
+    "pricing_unit": "GIBIBYTE_SECOND", 
+    "sku": "Services Memory Tier 2 (Request-based billing)", 
+    "sku_id": "600C-3782-6708"
+  }, 
+  {
+    "export_time": "2026-12-17 20:29:23", 
+    "layanan": "Cloud SQL", 
+    "list_price": {
+      "aggregation_info": {
+        "aggregation_interval": "MONTHLY", 
+        "aggregation_level": "ACCOUNT"
+      }, 
+      "tiered_rates": [
+        {
+          "account_currency_amount": "179.962299734", 
+          "pricing_unit_quantity": "1.0", 
+          "start_usage_amount": "0.0", 
+          "usd_amount": "0.0098"
+        }
+      ]
+    }, 
+    "pricing_unit": "GIBIBYTE_HOUR", 
+    "sku": "Cloud SQL for PostgreSQL: Zonal - RAM in Singapore", 
+    "sku_id": "EF83-F6A8-8EA7"
+  }, 
+  {
+    "export_time": "2026-12-17 20:29:23", 
+    "layanan": "Cloud SQL", 
+    "list_price": {
+      "aggregation_info": {
+        "aggregation_interval": "MONTHLY", 
+        "aggregation_level": "ACCOUNT"
+      }, 
+      "tiered_rates": [
+        {
+          "account_currency_amount": "4370.512993553", 
+          "pricing_unit_quantity": "1.0", 
+          "start_usage_amount": "0.0", 
+          "usd_amount": "0.238"
+        }
+      ]
+    }, 
+    "pricing_unit": "GIBIBYTE_MONTH", 
+    "sku": "Cloud SQL for PostgreSQL: Zonal - Standard storage in Singapore", 
+    "sku_id": "45B3-606F-EE91"
+  }, 
+  {
+    "export_time": "2026-12-17 20:29:23", 
+    "layanan": "Cloud SQL", 
+    "list_price": {
+      "aggregation_info": {
+        "aggregation_interval": "MONTHLY", 
+        "aggregation_level": "ACCOUNT"
+      }, 
+      "tiered_rates": [
+        {
+          "account_currency_amount": "1061.410298434", 
+          "pricing_unit_quantity": "1.0", 
+          "start_usage_amount": "0.0", 
+          "usd_amount": "0.0578"
+        }
+      ]
+    }, 
+    "pricing_unit": "HOUR", 
+    "sku": "Cloud SQL for PostgreSQL: Zonal - vCPU in Singapore", 
+    "sku_id": "DE86-B401-E60F"
+  }, 
+  {
+    "export_time": "2026-12-17 20:29:23", 
+    "layanan": "Compute Engine", 
+    "list_price": {
+      "aggregation_info": {
+        "aggregation_interval": "MONTHLY", 
+        "aggregation_level": "ACCOUNT"
+      }, 
+      "tiered_rates": [
+        {
+          "account_currency_amount": "751.966042215", 
+          "pricing_unit_quantity": "1.0", 
+          "start_usage_amount": "0.0", 
+          "usd_amount": "0.04094895"
+        }
+      ]
+    }, 
+    "pricing_unit": "HOUR", 
+    "sku": "Custom Instance Core running in Singapore", 
+    "sku_id": "0A28-6329-2B56"
+  }, 
+  {
+    "export_time": "2026-12-17 20:29:23", 
+    "layanan": "Compute Engine", 
+    "list_price": {
+      "aggregation_info": {
+        "aggregation_interval": "MONTHLY", 
+        "aggregation_level": "ACCOUNT"
+      }, 
+      "tiered_rates": [
+        {
+          "account_currency_amount": "100.766033401", 
+          "pricing_unit_quantity": "1.0", 
+          "start_usage_amount": "0.0", 
+          "usd_amount": "0.0054873"
+        }
+      ]
+    }, 
+    "pricing_unit": "GIBIBYTE_HOUR", 
+    "sku": "Custom Instance Ram running in Singapore", 
+    "sku_id": "7A71-9CF7-E88F"
+  }
+]
