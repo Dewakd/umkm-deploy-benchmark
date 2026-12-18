@@ -24,7 +24,8 @@
     "pricing": "node --env-file-if-exists=.env analysis/pricing-snapshot.js",
     "analyze:results": "node analysis/results.js",
     "analyze:cost": "node analysis/cost.js",
-    "analyze:resources": "node analysis/resources.js"
+    "analyze:resources": "node analysis/resources.js",
+    "analyze:timeline": "node analysis/timeline.js"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
