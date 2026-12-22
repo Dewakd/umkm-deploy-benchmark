@@ -20,6 +20,8 @@ OUT.mkdir(parents=True, exist_ok=True)
 SPECS = {
     "k01-dockerfile": ("docker/Dockerfile", [(1, 16)]),
     "k02-skema-db": ("database/schema.sql", [(30, 43), (54, 61)]),
+    "k02a-skema-master": ("database/schema.sql", [(1, 35)]),
+    "k02b-skema-transaksi": ("database/schema.sql", [(37, 82)]),
     "k03-checkout": ("backend/src/checkout.js", [(45, 49), (64, 66), (94, 106)]),
     "k04-deploy-gcp": ("deploy/gcp/gcp.sh", [(15, 16), (18, 20), (115, 115), (178, 178), (183, 187)]),
     "k05-workload": ("loadtest/workloads.js", [(12, 28)]),
@@ -39,7 +41,7 @@ FONT_SIZE = 15 * SCALE
 LINE_H = int(FONT_SIZE * 1.55)
 PAD = 28 * SCALE
 BAR = 44 * SCALE
-MARGIN = 36 * SCALE
+MARGIN = 10 * SCALE
 FONT = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", FONT_SIZE)
 FONT_B = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf", FONT_SIZE)
 TITLE = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 13 * SCALE)
@@ -152,8 +154,8 @@ def render(name, path, ranges):
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=10 * SCALE, fill=255)
     page = Image.new("RGB", (w + MARGIN * 2, h + MARGIN * 2), PAGE)
     shadow = Image.new("L", page.size, 0)
-    ImageDraw.Draw(shadow).rounded_rectangle((MARGIN, MARGIN + 6 * SCALE, MARGIN + w, MARGIN + h + 6 * SCALE), radius=10 * SCALE, fill=90)
-    shadow = shadow.filter(ImageFilter.GaussianBlur(12 * SCALE))
+    ImageDraw.Draw(shadow).rounded_rectangle((MARGIN, MARGIN + 2 * SCALE, MARGIN + w, MARGIN + h + 2 * SCALE), radius=10 * SCALE, fill=70)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(4 * SCALE))
     page.paste(Image.new("RGB", page.size, "#9aa0a6"), (0, 0), shadow)
     page.paste(win, (MARGIN, MARGIN), mask)
     dest = OUT / f"{name}.png"
