@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 import { options, fail, loadRuns, writeCsv, median, maxOf, accessToken, timeSeries, sortConditions, VMS } from './lib.js';
 
+const MONITORING = (process.env.MONITORING_API_URL || 'https://monitoring.googleapis.com').replace(/\/$/, '');
+
 const o = options({
   data: { type: 'string' },
   out: { type: 'string', default: 'analysis/output' },
@@ -35,6 +37,51 @@ async function q(r, filter, aligner, reducer) {
   }
 }
 
+function bounds(opt) {
+  if (opt.explicitBuckets) return opt.explicitBuckets.bounds.map(Number);
+  if (opt.exponentialBuckets) {
+    const { numFiniteBuckets: n, growthFactor: g, scale: sc } = opt.exponentialBuckets;
+    return Array.from({ length: n + 1 }, (_, k) => sc * g ** k);
+  }
+  if (opt.linearBuckets) {
+    const { numFiniteBuckets: n, width: w, offset: of } = opt.linearBuckets;
+    return Array.from({ length: n + 1 }, (_, k) => of + w * k);
+  }
+  return [];
+}
+
+async function dist(r, filter) {
+  const qs = new URLSearchParams({ filter, 'interval.startTime': r.meta.window_start, 'interval.endTime': r.meta.window_end, 'aggregation.alignmentPeriod': '60s', 'aggregation.perSeriesAligner': 'ALIGN_DELTA' });
+  let count = 0, sum = 0, b = null, counts = [], pageToken;
+  try {
+    do {
+      if (pageToken) qs.set('pageToken', pageToken);
+      const res = await fetch(`${MONITORING}/v3/projects/${o.project}/timeSeries?${qs}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30000) });
+      if (!res.ok) throw new Error(`monitoring HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      const body = await res.json();
+      for (const s of body.timeSeries ?? []) for (const pt of s.points ?? []) {
+        const d = pt.value.distributionValue;
+        if (!d || !Number(d.count)) continue;
+        const c = Number(d.count);
+        count += c;
+        sum += Number(d.mean ?? 0) * c;
+        if (!b && d.bucketOptions) b = bounds(d.bucketOptions);
+        (d.bucketCounts ?? []).forEach((v, k) => { counts[k] = (counts[k] ?? 0) + Number(v); });
+      }
+      pageToken = body.nextPageToken;
+    } while (pageToken);
+  } catch (e) {
+    process.stderr.write(`\n${r.run_id}: ${e.message}\n`);
+    return { mean: null, maxUpper: null, maxLower: null };
+  }
+  if (!count) return { mean: null, maxUpper: null, maxLower: null };
+  let top = -1;
+  counts.forEach((v, k) => { if (v > 0) top = k; });
+  const lower = top <= 0 ? 0 : b[top - 1];
+  const upper = top < b.length ? b[top] : null;
+  return { mean: sum / count, maxUpper: upper, maxLower: lower };
+}
+
 const rows = [];
 let i = 0;
 for (const r of runs) {
@@ -51,21 +98,24 @@ for (const r of runs) {
     sql_mem_max_pct: sqlMem.length ? pct(Math.max(...sqlMem)) : null,
     vm_mem_mean_pct: null,
     vm_mem_max_pct: null,
-    cloudrun_concurrency_p99_max: null,
-    cloudrun_concurrency_p50_mean: null,
-    cloudrun_mem_p99_max_pct: null,
+    cloudrun_concurrency_mean: null,
+    cloudrun_concurrency_max_bucket_low: null,
+    cloudrun_concurrency_max_bucket_high: null,
+    cloudrun_mem_mean_pct: null,
+    cloudrun_mem_max_bucket_high_pct: null,
   };
   if (VMS.includes(r.deployment)) {
     const vmMem = await q(r, `metric.type="agent.googleapis.com/memory/percent_used" AND metric.labels.state="used" AND resource.type="gce_instance" AND metadata.system_labels.name="${r.deployment}"`, 'ALIGN_MEAN', null);
     row.vm_mem_mean_pct = mean(vmMem);
     row.vm_mem_max_pct = vmMem.length ? Math.max(...vmMem) : null;
   } else if (r.deployment === 'cloudrun') {
-    const c99 = await q(r, `metric.type="run.googleapis.com/container/max_request_concurrencies" AND ${runFilter}`, 'ALIGN_PERCENTILE_99', 'REDUCE_MAX');
-    const c50 = await q(r, `metric.type="run.googleapis.com/container/max_request_concurrencies" AND ${runFilter}`, 'ALIGN_PERCENTILE_50', 'REDUCE_MEAN');
-    const m99 = await q(r, `metric.type="run.googleapis.com/container/memory/utilizations" AND ${runFilter}`, 'ALIGN_PERCENTILE_99', 'REDUCE_MAX');
-    row.cloudrun_concurrency_p99_max = maxOf(c99);
-    row.cloudrun_concurrency_p50_mean = mean(c50);
-    row.cloudrun_mem_p99_max_pct = m99.length ? pct(Math.max(...m99)) : null;
+    const c = await dist(r, `metric.type="run.googleapis.com/container/max_request_concurrencies" AND ${runFilter}`);
+    const m = await dist(r, `metric.type="run.googleapis.com/container/memory/utilizations" AND ${runFilter}`);
+    row.cloudrun_concurrency_mean = c.mean;
+    row.cloudrun_concurrency_max_bucket_low = c.maxLower;
+    row.cloudrun_concurrency_max_bucket_high = c.maxUpper;
+    row.cloudrun_mem_mean_pct = pct(m.mean);
+    row.cloudrun_mem_max_bucket_high_pct = pct(m.maxUpper);
   }
   rows.push(row);
 }
@@ -90,9 +140,12 @@ const cond = sortConditions([...groups.entries()].map(([key, rs]) => {
     sql_mem_max_median_pct: median(pick('sql_mem_max_pct')),
     vm_mem_mean_median_pct: median(pick('vm_mem_mean_pct')),
     vm_mem_max_median_pct: median(pick('vm_mem_max_pct')),
-    cloudrun_concurrency_p99_max_median: median(pick('cloudrun_concurrency_p99_max')),
-    cloudrun_concurrency_p50_mean_median: median(pick('cloudrun_concurrency_p50_mean')),
-    cloudrun_mem_p99_max_median_pct: median(pick('cloudrun_mem_p99_max_pct')),
+    cloudrun_concurrency_mean_median: median(pick('cloudrun_concurrency_mean')),
+    cloudrun_concurrency_max_bucket_low_median: median(pick('cloudrun_concurrency_max_bucket_low')),
+    cloudrun_concurrency_max_bucket_high_median: median(pick('cloudrun_concurrency_max_bucket_high')),
+    cloudrun_concurrency_max_bucket_high_tertinggi: maxOf(pick('cloudrun_concurrency_max_bucket_high')),
+    cloudrun_mem_mean_median_pct: median(pick('cloudrun_mem_mean_pct')),
+    cloudrun_mem_max_bucket_high_median_pct: median(pick('cloudrun_mem_max_bucket_high_pct')),
   };
 }));
 
@@ -106,8 +159,8 @@ console.table(cond.map((c) => ({
   kondisi: `${c.deployment}|${c.workload}|${c.pattern}`,
   'memori SQL rata2 (%)': f(c.sql_mem_mean_median_pct),
   'memori VM rata2 (%)': f(c.vm_mem_mean_median_pct),
-  'concurrency CR p99': f(c.cloudrun_concurrency_p99_max_median),
-  'concurrency CR p50': f(c.cloudrun_concurrency_p50_mean_median),
-  'memori CR p99 (%)': f(c.cloudrun_mem_p99_max_median_pct),
+  'conc CR rata2': f(c.cloudrun_concurrency_mean_median, 2),
+  'conc CR maks (bucket)': c.cloudrun_concurrency_max_bucket_high_median == null ? '-' : `${f(c.cloudrun_concurrency_max_bucket_low_median)}-${f(c.cloudrun_concurrency_max_bucket_high_median)}`,
+  'memori CR rata2 (%)': f(c.cloudrun_mem_mean_median_pct),
 })));
 console.log(`Tersimpan di ${o.out}: memori-concurrency-per-run${suffix}.csv, memori-concurrency-per-kondisi${suffix}.csv`);
