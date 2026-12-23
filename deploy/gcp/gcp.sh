@@ -244,6 +244,8 @@ process.stdout.write(JSON.stringify(cfg, null, 2) + "\n");
 ' > "$base"
   cat > "$remote" <<SCRIPT
 set -euo pipefail
+printf 'net.ipv4.ip_local_port_range=1024 65535\nnet.ipv4.tcp_tw_reuse=1\nnet.ipv4.tcp_timestamps=1\n' | sudo tee /etc/sysctl.d/90-k6.conf >/dev/null
+sudo sysctl -p /etc/sysctl.d/90-k6.conf
 [ -d ~/umkm-deploy-benchmark ] || git clone -q https://github.com/$GITHUB_REPO.git ~/umkm-deploy-benchmark
 cd ~/umkm-deploy-benchmark
 git fetch -q origin
