@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROOT, fail, parseCommand, toSeconds, readJson, writeJson, loadConfigFile, readResult, runDir, spawnRun, lockAlive, acquireLock, vuFormula, checkoutCartsNeeded, notify } from './lib.js';
 
-const COMMANDS = ['start', 'run', 'status', 'decide', 'delete'];
+const COMMANDS = ['start', 'run', 'retry', 'status', 'decide', 'delete'];
 const { command, args } = parseCommand(COMMANDS);
 
 const DIR = join(ROOT, 'data', 'calibration');
@@ -155,12 +155,16 @@ function advance(state) {
   goUp(state, step);
 }
 
+function invalidCount(test) {
+  return test.attempts.filter((a) => a.final === 'INVALID').length - (test.invalid_offset ?? 0);
+}
+
 function applyTest(test, attempt) {
   if (attempt.final === 'PASS' || attempt.final === 'FAIL' || attempt.final === 'REVIEW') {
     test.status = attempt.final;
     return;
   }
-  test.status = test.attempts.filter((a) => a.final === 'INVALID').length >= MAX_INVALID ? 'UNRESOLVED' : 'INVALID';
+  test.status = invalidCount(test) >= MAX_INVALID ? 'UNRESOLVED' : 'INVALID';
 }
 
 async function ingest(attempt) {
@@ -333,14 +337,14 @@ async function run() {
       console.log(`\nBatas --max-runs ${maxRuns} tercapai.`);
       break;
     }
-    if (test.status === 'INVALID') console.log(`\nMengulang ${step.rps} RPS pada ${test.deployment} (percobaan ${test.attempts.length + 1} dari maksimal ${MAX_INVALID}).`);
+    if (test.status === 'INVALID') console.log(`\nMengulang ${step.rps} RPS pada ${test.deployment} (percobaan ${invalidCount(test) + 1} dari maksimal ${MAX_INVALID}).`);
     await execute(state, step, test, cfg, cal);
     runs += 1;
     if (test.status === 'INVALID') {
       const a = test.attempts.at(-1);
       console.log(`\n${a.run_id} INVALID: ${a.invalid_reasons.join('; ')}`);
       console.log('Investigasi dan perbaiki penyebabnya (bila generator jenuh, tingkatkan kapasitas mesin load generator), lalu ulangi: npm run calibrate -- run');
-      await notify(cfg, { title: `INVALID: kalibrasi ${step.rps} RPS`, message: `${a.run_id}\n${a.invalid_reasons.join('; ')}\nRunner berhenti. Percobaan ${test.attempts.length} dari ${MAX_INVALID}.`, tags: ['rotating_light'], priority: 5 });
+      await notify(cfg, { title: `INVALID: kalibrasi ${step.rps} RPS`, message: `${a.run_id}\n${a.invalid_reasons.join('; ')}\nRunner berhenti. Percobaan ${invalidCount(test)} dari ${MAX_INVALID}.`, tags: ['rotating_light'], priority: 5 });
       exitCode = 3;
       break;
     }
@@ -359,6 +363,41 @@ async function run() {
   release();
   printStatus(state);
   process.exit(exitCode);
+}
+
+async function retry() {
+  const state = await loadState();
+  const pid = await lockAlive(LOCK);
+  if (pid) fail(`Runner kalibrasi masih berjalan (pid ${pid}). Hentikan dulu.`);
+  if (typeof args.reason !== 'string' || !args.reason.trim()) fail('--reason wajib diisi');
+  if (!['DONE', 'STOPPED'].includes(state.status)) fail(`Kalibrasi masih berstatus ${state.status}. Lanjutkan dengan: npm run calibrate -- run`);
+  const step = state.steps.at(-1);
+  if (Number(args.rps) !== step.rps) fail(`--rps harus sama dengan kandidat terakhir, yaitu ${step.rps}`);
+  const tests = step.tests.filter((t) => t.status === 'UNRESOLVED');
+  if (tests.length === 0) fail(`Tidak ada uji berstatus UNRESOLVED pada ${step.rps} RPS.`);
+  state.history = [...(state.history ?? []), {
+    reopened_at: new Date().toISOString(),
+    reason: args.reason.trim(),
+    rps: step.rps,
+    tests: tests.map((t) => ({ deployment: t.deployment, kind: t.kind, idx: t.idx, status: t.status, attempts: t.attempts.length })),
+    status: state.status,
+    limitation: state.limitation,
+    stop_reason: state.stop_reason,
+    result: state.result,
+  }];
+  for (const t of tests) {
+    t.invalid_offset = t.attempts.filter((a) => a.final === 'INVALID').length;
+    t.status = 'PENDING';
+  }
+  step.lolos = null;
+  state.status = 'RUNNING';
+  state.mode = 'search';
+  state.limitation = null;
+  state.stop_reason = null;
+  state.result = null;
+  await save(state);
+  console.log(`Kandidat ${step.rps} RPS dibuka kembali untuk ${tests.map((t) => t.deployment).join(', ')}. Percobaan sebelumnya tetap tersimpan.`);
+  console.log('Lanjutkan dengan: npm run calibrate -- run');
 }
 
 async function decide() {
@@ -429,6 +468,6 @@ async function status() {
   printStatus(await loadState());
 }
 
-const commands = { start, run, status, decide, delete: remove };
+const commands = { start, run, retry, status, decide, delete: remove };
 if (!commands[command]) fail(`Perintah: ${COMMANDS.join(' | ')}`);
 commands[command]().catch((err) => fail(err.message));

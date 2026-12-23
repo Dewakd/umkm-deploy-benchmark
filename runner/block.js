@@ -55,6 +55,20 @@ function requireWorkload() {
   return w;
 }
 
+function requireWorkloads() {
+  if (args.workload === undefined) return WORKLOADS;
+  const list = String(args.workload).split(',').map((w) => w.trim());
+  for (const w of list) if (!WORKLOADS.includes(w)) fail(`--workload harus berisi salah satu atau beberapa dari: ${WORKLOADS.join(', ')}`);
+  return WORKLOADS.filter((w) => list.includes(w));
+}
+
+function requireLabel() {
+  if (args.label === undefined) return '';
+  const label = String(args.label);
+  if (!/^[a-z][a-z0-9]*$/.test(label)) fail('--label hanya boleh berisi huruf kecil dan angka, diawali huruf');
+  return `-${label}`;
+}
+
 async function plan() {
   const kind = String(args.phase ?? '');
   const { path, cfg } = await loadConfig();
@@ -64,7 +78,7 @@ async function plan() {
   let workload = null;
   if (kind === 'steady') {
     phase = 'steady';
-    conditions = DEPLOYMENTS.flatMap((d) => WORKLOADS.map((w) => ({ deployment: d, workload: w, pattern: 'steady' })));
+    conditions = DEPLOYMENTS.flatMap((d) => requireWorkloads().map((w) => ({ deployment: d, workload: w, pattern: 'steady' })));
   } else if (kind === 'dynamic') {
     vm = requireVm();
     workload = requireWorkload();
@@ -78,6 +92,8 @@ async function plan() {
   } else {
     fail('--phase wajib diisi: steady, dynamic, atau escalation');
   }
+
+  phase = `${phase}${requireLabel()}`;
 
   if (existsSync(stateFile(phase))) fail(`Rencana ${phase} sudah ada: ${stateFile(phase)}. Rencana tidak boleh dibuat ulang.`);
 
