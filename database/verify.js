@@ -125,7 +125,9 @@ async function main() {
   await client.connect();
   let result;
   try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     result = args['post-run'] ? await postRunCheck(client, m) : await baselineCheck(client, m);
+    await client.query('COMMIT');
   } finally {
     await client.end();
   }

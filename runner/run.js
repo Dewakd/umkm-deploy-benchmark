@@ -141,6 +141,10 @@ async function main() {
 
   if (cfg.checkoutCarts < requiredCarts) return invalid(`cart_checkout_kurang: tersedia ${cfg.checkoutCarts}, dibutuhkan ${requiredCarts}`);
 
+  log('menunggu_database_idle');
+  const idle = await run('node', ['database/wait-idle.js'], { logFile: join(runDir, 'wait-idle.log') });
+  if (idle.code !== 0) return invalid('database_masih_dipakai_run_sebelumnya');
+
   log('reset_baseline', { checkout_carts: cfg.checkoutCarts, dataset_rps: cfg.datasetRps, seed: cfg.seed });
   const reset = await run('node', ['database/seed.js', '--checkout-carts', String(cfg.checkoutCarts), '--dataset-rps', String(cfg.datasetRps), '--seed', String(cfg.seed)], { logFile: join(runDir, 'reset.log') });
   if (reset.code !== 0) return invalid('reset_baseline_gagal');
