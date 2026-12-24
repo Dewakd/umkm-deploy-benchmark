@@ -7,12 +7,14 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--arsip", required=True)
+ap.add_argument("--arsip", required=True, action="append")
+ap.add_argument("--final", action="store_true")
 ap.add_argument("--hasil", required=True)
 ap.add_argument("--out", required=True)
 a = ap.parse_args()
-ARSIP = Path(a.arsip)
-RUNS = ARSIP / "data" / "runs"
+ARSIPS = [Path(x) for x in a.arsip]
+ARSIP = ARSIPS[-1]
+FINAL = a.final
 HASIL = Path(a.hasil)
 OUT = Path(a.out)
 OUT.mkdir(parents=True, exist_ok=True)
@@ -23,7 +25,14 @@ WLS = ["light", "medium", "heavy"]
 WNAME = {"light": "Light", "medium": "Medium", "heavy": "Heavy"}
 PATS = ["steady", "rampup", "spike"]
 PNAME = {"steady": "Steady", "rampup": "Ramp-up", "spike": "Spike"}
-FASE = {"cal": "Kalibrasi", "steady": "Steady", "dynamic": "Dinamis Heavy (rancangan awal)", "dynamic-medium": "Dinamis Medium (workload referensi)"}
+FASE = {
+    "cal": "Kalibrasi",
+    "steady": "Steady (pengujian awal)" if FINAL else "Steady",
+    "steady-ulang": "Steady Medium dan Heavy (pengujian ulang)",
+    "dynamic": "Dinamis Heavy (rancangan awal)",
+    "dynamic-medium": "Dinamis Medium (pengujian awal)" if FINAL else "Dinamis Medium (workload referensi)",
+    "dynamic-ulang": "Dinamis Heavy (pengujian ulang)",
+}
 INSTRUMEN = ("readiness", "pilot", "verif", "diag")
 
 
@@ -46,6 +55,9 @@ def fase_of(run_id):
         return "cal"
     if run_id.startswith(INSTRUMEN):
         return "instrumen"
+    for ulang in ("steady-ulang", "dynamic-ulang"):
+        if run_id.startswith(f"{ulang}-"):
+            return ulang
     if run_id.startswith("dynamic-medium-"):
         return "dynamic-medium"
     if run_id.startswith("dynamic-"):
@@ -56,15 +68,27 @@ def fase_of(run_id):
 
 
 def parse(run_id):
-    m = re.match(r"^(?:steady|dynamic-medium|dynamic)-b(\d)-(vm-s|vm-m|vm-l|cloudrun)-(light|medium|heavy)-(steady|rampup|spike)-a(\d+)$", run_id)
+    m = re.match(r"^(?:steady-ulang|steady|dynamic-ulang|dynamic-medium|dynamic)-b(\d)-(vm-s|vm-m|vm-l|cloudrun)-(light|medium|heavy)-(steady|rampup|spike)-a(\d+)$", run_id)
     return dict(block=int(m[1]), deployment=m[2], workload=m[3], pattern=m[4], attempt=int(m[5])) if m else {}
 
 
 runs = []
-for d in sorted(RUNS.iterdir()):
-    res = jload(d / "result.json")
-    summ = jload(d / "k6-summary.json")
-    runs.append({"run_id": d.name, "fase": fase_of(d.name), **parse(d.name), "result": res, "summary": summ})
+for arsip in ARSIPS:
+    for d in sorted(p for p in (arsip / "data" / "runs").iterdir() if p.is_dir()):
+        res = jload(d / "result.json")
+        summ = jload(d / "k6-summary.json")
+        runs.append({"run_id": d.name, "sumber": fase_of(d.name), **parse(d.name), "result": res, "summary": summ})
+ulangi = {r["workload"] for r in runs if r["sumber"] == "steady-ulang"}
+if FINAL and not ulangi:
+    raise SystemExit("--final membutuhkan arsip yang berisi fase steady-ulang")
+for r in runs:
+    f = r["sumber"]
+    if FINAL:
+        if f == "steady" and r.get("workload") in ulangi or f in ("dynamic", "dynamic-medium"):
+            f = f"{f} (tidak dipakai)"
+        elif f.endswith("-ulang"):
+            f = f.removesuffix("-ulang")
+    r["fase"] = f
 
 
 def write_csv(name, rows):
@@ -77,7 +101,8 @@ def write_csv(name, rows):
         w.writerows(rows)
 
 
-md = ["# Tabel bahan BAB 4", "", f"Sumber: arsip `{ARSIP.name}` dan folder hasil analisis. Dibuat oleh `analysis/tabel-bab4.py`. Desimal memakai koma.", ""]
+ARSIP_TEKS = ", ".join(f"`{x.name}`" for x in ARSIPS)
+md = ["# Tabel bahan BAB 4", "", f"Sumber: arsip {ARSIP_TEKS} dan folder hasil analisis. Dibuat oleh `analysis/tabel-bab4.py`. Desimal memakai koma.", ""]
 
 METRICS = [
     ("p95_ms", "p95 latency (ms)", 2, lambda r: r["summary"]["latency_ms"]["p95"]),
@@ -86,7 +111,8 @@ METRICS = [
     ("error_rate_pct", "Error rate (%)", 3, lambda r: r["result"]["metrics"]["error_rate"] * 100),
     ("str_pct", "Successful transaction rate (%)", 2, lambda r: r["result"]["metrics"]["str"] * 100),
 ]
-conds = [(f, d, w, p) for f in ["steady", "dynamic-medium"] for w in WLS for d in DEPS for p in PATS]
+DINAMIS = "dynamic" if FINAL else "dynamic-medium"
+conds = [(f, d, w, p) for f in ["steady", DINAMIS] for w in WLS for d in DEPS for p in PATS]
 desc = []
 for f, d, w, p in conds:
     rs = [r for r in runs if r["fase"] == f and r.get("deployment") == d and r.get("workload") == w and r.get("pattern") == p and r["result"] and r["result"]["status"] == "VALID"]
@@ -102,7 +128,7 @@ for f, d, w, p in conds:
         row[f"{key}_max"] = max(v)
     desc.append(row)
 write_csv("t1-statistik-deskriptif.csv", desc)
-md += ["## T1. Statistik deskriptif per kondisi (run VALID, n = 5 per kondisi)", "", "Fase steady (12 kondisi) dan dinamis Medium (4 kondisi). SD = simpangan baku sampel.", ""]
+md += ["## T1. Statistik deskriptif per kondisi (run VALID, n = 5 per kondisi)", "", f"Fase steady (12 kondisi) dan dinamis {'Heavy' if FINAL else 'Medium'} (4 kondisi). SD = simpangan baku sampel.", ""]
 for key, label, dec, _ in METRICS:
     md += [f"### T1-{METRICS.index((key, label, dec, _)) + 1}. {label}", "", "| Kondisi | n | Mean | Median | SD | Min | Maks |", "|---|---|---|---|---|---|---|"]
     for r in desc:
@@ -111,9 +137,16 @@ for key, label, dec, _ in METRICS:
     md.append("")
 
 calrows = {r["run_id"]: r for r in csv.DictReader(open(ARSIP / "data" / "calibration" / "calibration-log.csv"))}
+terputus = set()
+for arsip in ARSIPS:
+    for state in (arsip / "data" / "blocks").glob("*/state.json"):
+        for e in jload(state)["entries"]:
+            terputus |= {t["run_id"] for t in e["attempts"] if "run_terputus" in (t.get("invalid_reasons") or [])}
 pel = []
-for f in ["cal", "steady", "dynamic", "dynamic-medium", "instrumen"]:
-    rs = [r for r in runs if r["fase"] == f]
+for f in ["cal", "steady", "dynamic", "dynamic-medium", "steady-ulang", "dynamic-ulang", "instrumen"]:
+    rs = [r for r in runs if r["sumber"] == f]
+    if not rs:
+        continue
     c = Counter()
     alasan = Counter()
     for r in rs:
@@ -123,6 +156,9 @@ for f in ["cal", "steady", "dynamic", "dynamic-medium", "instrumen"]:
             if cr and cr["status_run"] == "INVALID":
                 c["INVALID"] += 1
                 alasan[(cr["alasan"] or "run_terputus").split(":")[0]] += 1
+            elif r["run_id"] in terputus:
+                c["INVALID"] += 1
+                alasan["run_terputus"] += 1
             else:
                 c["dihentikan"] += 1
             continue
@@ -141,8 +177,8 @@ for r in pel:
 md += ["", "Catatan: kalibrasi menghitung setiap percobaan (termasuk ulangan a2/a3). Baris uji instrumen bukan bagian dari analisis dan hanya dicantumkan untuk transparansi.", ""]
 
 gen = []
-for f in ["cal", "steady", "dynamic-medium"]:
-    rs = [r for r in runs if r["fase"] == f and r["result"] and r["result"].get("generator", {}).get("available")]
+for f in ["cal", "steady", "dynamic-medium", "steady-ulang", "dynamic-ulang"]:
+    rs = [r for r in runs if r["sumber"] == f and r["result"] and r["result"].get("generator", {}).get("available")]
     valid = [r for r in rs if r["result"]["status"] == "VALID"]
     if not rs:
         continue
@@ -176,12 +212,14 @@ for rps in sorted({k[0] for k in final}):
         row[f"{d}_alasan"] = r["alasan"]
     kal.append(row)
 write_csv("t4-kalibrasi.csv", kal)
-log = (ARSIP / "kalibrasi.log").read_text().splitlines()
+log = next(ARSIP / n for n in ("kalibrasi-ulang.log", "kalibrasi.log") if (ARSIP / n).exists()).read_text().splitlines()
 ringkas = [next(l for l in reversed(log) if l.startswith(p)) for p in ("Keterbatasan pengukuran", "Himpunan kandidat", "Indeks:", "RPS final") if any(l.startswith(p) for l in log)]
 md += ["## T4. Hasil kalibrasi (percobaan terakhir per kandidat RPS)", "", "| RPS | VM-S status | VM-S p95 (ms) | VM-S error (%) | VM-L status | VM-L p95 (ms) | VM-L error (%) | Percobaan (S/L) |", "|---|---|---|---|---|---|---|---|"]
 for r in kal:
     md.append(f"| {r['rps']} | {r.get('vm-s_status', '–')} | {num(r.get('vm-s_p95_ms'))} | {num(r.get('vm-s_error_pct'), 2)} | {r.get('vm-l_status', '–')} | {num(r.get('vm-l_p95_ms'))} | {num(r.get('vm-l_error_pct'), 2)} | {r.get('vm-s_percobaan', '–')}/{r.get('vm-l_percobaan', '–')} |")
-md += ["", "Run INVALID (generator jenuh atau run terputus) tidak dipakai sebagai hasil ukur, sehingga p95 dan error rate-nya tidak dicantumkan. Pada 320 RPS VM-S, percobaan pertama terputus (run_terputus) lalu diulang.", "", "Ringkasan dari `kalibrasi.log`:", ""] + [f"- {l}" for l in ringkas] + [""]
+md += ["", "Run INVALID (generator jenuh atau run terputus) tidak dipakai sebagai hasil ukur, sehingga p95 dan error rate-nya tidak dicantumkan. Pada 320 RPS VM-S, percobaan pertama terputus (run_terputus) lalu diulang.", "", "Ringkasan dari log kalibrasi:", ""] + [f"- {l}" for l in ringkas] + [""]
+if FINAL:
+    md += ["Kandidat 10 sampai 640 RPS diuji pada Cloud SQL 2 vCPU/8 GB, sedangkan hasil akhir 1.280 dan 2.560 RPS diperoleh pada Cloud SQL 8 vCPU/32 GB.", ""]
 
 kel = {(r["phase"], r["deployment"], r["workload"], r["pattern"]): r for r in csv.DictReader(open(HASIL / "kelayakan.csv"))}
 cost = {(r["phase"], r["deployment"], r["workload"], r["pattern"]): r for r in csv.DictReader(open(HASIL / "biaya-per-kondisi.csv"))}

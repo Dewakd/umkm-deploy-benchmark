@@ -1,9 +1,9 @@
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { options, fail, loadRuns, writeCsv, accessToken, timeSeries, SPECS, PHASES } from './lib.js';
+import { options, fail, DATA_OPTIONS, loadRuns, writeCsv, accessToken, timeSeries, SPECS, PHASES } from './lib.js';
 
 const o = options({
-  data: { type: 'string' },
+  ...DATA_OPTIONS,
   out: { type: 'string', default: 'analysis/output' },
   project: { type: 'string', default: process.env.GOOGLE_CLOUD_PROJECT || 'thesis-517217' },
   'billing-table': { type: 'string', default: 'billing_export.gcp_billing_export_v1_0123BA_48730E_744C5A' },
@@ -12,9 +12,8 @@ const o = options({
   start: { type: 'string' },
   end: { type: 'string' },
 });
-if (!o.data) fail('--data wajib diisi: folder data hasil ekstrak arsip (berisi runs/)');
 
-const runs = (await loadRuns(o.data)).filter((r) => PHASES.includes(r.phase) && r.result.status === 'VALID' && r.deployment === 'cloudrun');
+const runs = (await loadRuns(o)).filter((r) => PHASES.includes(r.phase) && r.result.status === 'VALID' && r.deployment === 'cloudrun');
 if (!runs.length) fail('Tidak ada run Cloud Run VALID di data');
 const hourFloor = (ms) => Math.floor(ms / 3600000) * 3600000;
 const startMs = o.start ? Date.parse(o.start) : hourFloor(Math.min(...runs.map((r) => Date.parse(r.meta.window_start)))) - 3600000;

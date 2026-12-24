@@ -1,24 +1,23 @@
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { options, fail, loadRuns, writeCsv, median, accessToken, timeSeries, shiftIso, sortConditions, VMS, D_RUN_S } from './lib.js';
+import { options, fail, DATA_OPTIONS, loadRuns, sqlFilterOf, writeCsv, median, accessToken, timeSeries, shiftIso, sortConditions, VMS, D_RUN_S } from './lib.js';
 
 const o = options({
-  data: { type: 'string' },
+  ...DATA_OPTIONS,
   out: { type: 'string', default: 'analysis/output' },
   project: { type: 'string', default: process.env.GOOGLE_CLOUD_PROJECT || 'thesis-517217' },
   dataset: { type: 'string', default: 'research_logs' },
   phases: { type: 'string', default: 'dynamic-medium,dynamic' },
   workloads: { type: 'string', default: '' },
   name: { type: 'string', default: 'timeline' },
-  'sql-instance': { type: 'string', default: 'umkm-db-202612160835' },
+  'sql-instance': { type: 'string', default: '' },
   service: { type: 'string', default: 'backend' },
   region: { type: 'string', default: 'asia-southeast1' },
 });
-if (!o.data) fail('--data wajib diisi: folder data hasil ekstrak arsip (berisi runs/)');
 
 const phases = o.phases.split(',').map((s) => s.trim()).filter(Boolean);
 const workloads = o.workloads.split(',').map((s) => s.trim()).filter(Boolean);
-const runs = (await loadRuns(o.data)).filter((r) => phases.includes(r.phase) && r.result.status === 'VALID' && (!workloads.length || workloads.includes(r.workload)));
+const runs = (await loadRuns(o)).filter((r) => phases.includes(r.phase) && r.result.status === 'VALID' && (!workloads.length || workloads.includes(r.workload)));
 if (!runs.length) fail(`Tidak ada run VALID untuk fase: ${phases.join(', ')}${workloads.length ? ` dan workload: ${workloads.join(', ')}` : ''}`);
 const MINUTES = D_RUN_S / 60;
 const token = accessToken();
@@ -92,7 +91,6 @@ if (crRuns.length) {
   put(bq(frontendSql(crRuns)), 'frontend');
 }
 
-const sqlFilter = `resource.type="cloudsql_database" AND resource.labels.database_id="${o.project}:${o['sql-instance']}"`;
 const runFilter = `resource.type="cloud_run_revision" AND resource.labels.service_name="${o.service}" AND resource.labels.location="${o.region}"`;
 function perMinute(points, ws) {
   const out = new Map();
@@ -109,6 +107,7 @@ for (const r of runs) {
   i += 1;
   process.stderr.write(`\r${i}/${runs.length} ${r.run_id}`.padEnd(80));
   const ws = r.meta.window_start;
+  const sqlFilter = sqlFilterOf(r, o.project, o['sql-instance']);
   const q = (filter, aligner, reducer) => timeSeries({ project: o.project, token, filter, start: ws, end: r.meta.window_end, aligner, reducer });
   const sqlCpu = perMinute(await q(`metric.type="cloudsql.googleapis.com/database/cpu/utilization" AND ${sqlFilter}`, 'ALIGN_MEAN', null), ws);
   const sqlConn = perMinute(await q(`metric.type="cloudsql.googleapis.com/database/postgresql/num_backends" AND ${sqlFilter}`, 'ALIGN_MAX', 'REDUCE_SUM'), ws);
@@ -119,6 +118,7 @@ for (const r of runs) {
     rows.push({
       run_id: r.run_id,
       phase: r.phase,
+      phase_asal: r.source_phase,
       block: r.block,
       deployment: r.deployment,
       workload: r.workload,

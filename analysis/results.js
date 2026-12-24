@@ -1,20 +1,24 @@
 import { join } from 'node:path';
-import { options, fail, loadRuns, feasibility, writeCsv, median, minOf, maxOf } from './lib.js';
+import { options, DATA_OPTIONS, loadAll, feasibility, writeCsv, median, minOf, maxOf } from './lib.js';
 
 const o = options({
-  data: { type: 'string' },
+  ...DATA_OPTIONS,
   out: { type: 'string', default: 'analysis/output' },
 });
-if (!o.data) fail('--data wajib diisi: folder data hasil ekstrak arsip (berisi runs/)');
-
-const runs = await loadRuns(o.data);
+const { runs, incomplete } = await loadAll(o);
 
 const runRows = runs.map((r) => {
   const m = r.result.metrics ?? {};
   const g = r.result.generator ?? r.meta.generator_evaluation ?? {};
+  const k = r.check ?? {};
+  const port = k.port_error ?? null;
+  const failed = Number.isFinite(m.requests) && Number.isFinite(m.error_rate) ? Math.round(m.requests * m.error_rate) : null;
+  const corrected = port > 0 && failed !== null;
   return {
     run_id: r.run_id,
     phase: r.phase,
+    phase_asal: r.source_phase,
+    arsip: r.arsip,
     block: r.block,
     deployment: r.deployment,
     workload: r.workload,
@@ -36,6 +40,12 @@ const runRows = runs.map((r) => {
     vus_max: m.vus_max,
     generator_cpu_max_pct: g.cpu_max_pct ?? null,
     generator_memory_max_pct: g.memory_max_pct ?? null,
+    port_error: port,
+    error_rate_tanpa_port: corrected ? (failed - port) / (m.requests - port) : null,
+    str_tertinggi_tanpa_port: corrected ? Math.min(1, (m.valid_transactions + port) / m.checkout_attempts) : null,
+    db_cpu_max_pct: k.db_cpu_max ?? null,
+    db_koneksi_max: k.db_koneksi ?? null,
+    vm_cpu_max_pct: k.vm_cpu_max ?? null,
     window_start: r.meta.window_start ?? null,
     window_end: r.meta.window_end ?? null,
     git_commit: r.meta.git_commit ?? null,
@@ -66,6 +76,7 @@ const feasRows = feas.map((f) => {
 
 await writeCsv(join(o.out, 'runs.csv'), runRows);
 await writeCsv(join(o.out, 'kelayakan.csv'), feasRows);
+await writeCsv(join(o.out, 'run-tanpa-hasil.csv'), incomplete, ['run_id', 'phase', 'block', 'arsip']);
 
 const fmt = (x, d = 1) => (x === null || x === undefined ? '-' : Number(x).toFixed(d));
 console.log(`Run dibaca: ${runs.length}. Kondisi penelitian: ${feasRows.length}.`);
@@ -79,4 +90,5 @@ console.table(
     'error median (%)': fmt(f.error_rate_median * 100, 3),
   })),
 );
-console.log(`Tersimpan: ${join(o.out, 'runs.csv')}, ${join(o.out, 'kelayakan.csv')}`);
+if (incomplete.length) console.log(`Run tanpa hasil (terputus atau dihentikan): ${incomplete.map((r) => r.run_id).join(', ')}`);
+console.log(`Tersimpan: ${join(o.out, 'runs.csv')}, ${join(o.out, 'kelayakan.csv')}, ${join(o.out, 'run-tanpa-hasil.csv')}`);

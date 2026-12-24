@@ -1,6 +1,6 @@
-import { readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readdir, readFile, writeFile, mkdir, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join, resolve, dirname } from 'node:path';
+import { basename, join, resolve, dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 
@@ -10,12 +10,15 @@ export const SPECS = {
   'vm-l': { vcpu: 4, memory_gib: 8 },
   cloudrun: { vcpu: 1, memory_gib: 2 },
 };
-export const DATABASE_SPEC = { vcpu: 2, memory_gib: 8, storage_gib: 50 };
+export const DATABASES = {
+  awal: { instance: 'umkm-db-202612160835', tier: 'db-custom-2-8192', vcpu: 2, memory_gib: 8, storage_gib: 50 },
+  ulang: { instance: 'umkm-db-202612231239', tier: 'db-custom-8-32768', vcpu: 8, memory_gib: 32, storage_gib: 50 },
+};
 export const VMS = ['vm-s', 'vm-m', 'vm-l'];
 export const DEPLOYMENTS = [...VMS, 'cloudrun'];
 export const WORKLOADS = ['light', 'medium', 'heavy'];
 export const PATTERNS = ['steady', 'rampup', 'spike'];
-export const PHASES = ['steady', 'dynamic', 'dynamic-medium'];
+export const PHASES = ['steady', 'steady-ulang', 'dynamic', 'dynamic-medium', 'dynamic-ulang'];
 export const D_RUN_S = 600;
 export const HOURS_720 = 720;
 export const HOURS_PER_MONTH = 730;
@@ -44,7 +47,7 @@ export function options(spec) {
 }
 
 export function phaseOf(runId) {
-  const m = runId.match(/^(steady|dynamic-medium|dynamic)-b(\d+)-/);
+  const m = runId.match(/^(steady-ulang|steady|dynamic-ulang|dynamic-medium|dynamic)-b(\d+)-/);
   if (m) return { phase: m[1], block: Number(m[2]) };
   const p = runId.match(/^([a-z]+)/);
   return { phase: p ? p[1] : 'lainnya', block: null };
@@ -55,20 +58,72 @@ async function readJsonIf(path) {
   return JSON.parse(await readFile(path, 'utf8'));
 }
 
-export async function loadRuns(dataDir) {
+export const DATA_OPTIONS = {
+  data: { type: 'string', multiple: true },
+  final: { type: 'boolean', default: false },
+};
+
+async function readDir(dataDir) {
   const runsDir = join(resolve(dataDir), 'runs');
   if (!existsSync(runsDir)) fail(`Folder runs tidak ditemukan: ${runsDir}`);
+  const arsip = basename(dirname(resolve(dataDir)));
   const runs = [];
+  const incomplete = [];
   for (const name of (await readdir(runsDir)).sort()) {
     const dir = join(runsDir, name);
+    if (!(await stat(dir)).isDirectory()) continue;
     const meta = await readJsonIf(join(dir, 'meta.json'));
     const result = await readJsonIf(join(dir, 'result.json'));
-    if (!meta || !result) continue;
+    const p = phaseOf(name);
+    if (!meta || !result) {
+      incomplete.push({ run_id: name, ...p, source_phase: p.phase, arsip });
+      continue;
+    }
     const summary = await readJsonIf(join(dir, 'k6-summary.json'));
+    const check = await readJsonIf(join(dir, 'resource-check.json'));
     const c = meta.config ?? {};
-    runs.push({ run_id: name, ...phaseOf(name), deployment: c.deployment, workload: c.workload, pattern: c.pattern, rps: c.rps, meta, result, summary });
+    runs.push({ run_id: name, ...p, source_phase: p.phase, arsip, deployment: c.deployment, workload: c.workload, pattern: c.pattern, rps: c.rps, meta, result, summary, check });
   }
-  return runs;
+  return { runs, incomplete };
+}
+
+export function finalRuns(runs) {
+  const repeated = new Set(runs.filter((r) => r.source_phase === 'steady-ulang').map((r) => r.workload));
+  if (!repeated.size) fail('--final membutuhkan arsip yang berisi fase steady-ulang');
+  if (!runs.some((r) => r.source_phase === 'dynamic-ulang')) fail('--final membutuhkan arsip yang berisi fase dynamic-ulang');
+  const keep = [];
+  for (const r of runs) {
+    if (r.source_phase === 'steady-ulang') keep.push({ ...r, phase: 'steady' });
+    else if (r.source_phase === 'steady' && !repeated.has(r.workload)) keep.push(r);
+    else if (r.source_phase === 'dynamic-ulang') keep.push({ ...r, phase: 'dynamic' });
+  }
+  return keep;
+}
+
+export async function loadAll(o) {
+  const dirs = [].concat(o.data ?? []);
+  if (!dirs.length) fail('--data wajib diisi: folder data hasil ekstrak arsip (berisi runs/), boleh lebih dari satu');
+  const parts = [];
+  for (const d of dirs) parts.push(await readDir(d));
+  const runs = parts.flatMap((p) => p.runs);
+  const seen = new Set();
+  for (const r of runs) {
+    if (seen.has(r.run_id)) fail(`Run ID ganda di antara arsip: ${r.run_id}`);
+    seen.add(r.run_id);
+  }
+  return { runs: o.final ? finalRuns(runs) : runs, incomplete: parts.flatMap((p) => p.incomplete) };
+}
+
+export async function loadRuns(o) {
+  return (await loadAll(o)).runs;
+}
+
+export function databaseOf(r) {
+  return /-ulang$/.test(r.source_phase) ? DATABASES.ulang : DATABASES.awal;
+}
+
+export function sqlFilterOf(r, project, override) {
+  return `resource.type="cloudsql_database" AND resource.labels.database_id="${project}:${override || databaseOf(r).instance}"`;
 }
 
 export function conditionKey(r) {

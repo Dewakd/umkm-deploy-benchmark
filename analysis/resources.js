@@ -1,19 +1,17 @@
 import { join } from 'node:path';
-import { options, fail, loadRuns, writeCsv, median, minOf, maxOf, accessToken, timeSeries, sortConditions, PHASES, VMS } from './lib.js';
+import { options, DATA_OPTIONS, loadRuns, sqlFilterOf, writeCsv, median, minOf, maxOf, accessToken, timeSeries, sortConditions, PHASES, VMS } from './lib.js';
 
 const o = options({
-  data: { type: 'string' },
+  ...DATA_OPTIONS,
   out: { type: 'string', default: 'analysis/output' },
   project: { type: 'string', default: process.env.GOOGLE_CLOUD_PROJECT || 'thesis-517217' },
-  'sql-instance': { type: 'string', default: 'umkm-db-202612160835' },
+  'sql-instance': { type: 'string', default: '' },
   service: { type: 'string', default: 'backend' },
   region: { type: 'string', default: 'asia-southeast1' },
 });
-if (!o.data) fail('--data wajib diisi: folder data hasil ekstrak arsip (berisi runs/)');
 
-const runs = (await loadRuns(o.data)).filter((r) => PHASES.includes(r.phase) && r.result.status === 'VALID');
+const runs = (await loadRuns(o)).filter((r) => PHASES.includes(r.phase) && r.result.status === 'VALID');
 const token = accessToken();
-const sqlFilter = `resource.type="cloudsql_database" AND resource.labels.database_id="${o.project}:${o['sql-instance']}"`;
 const runFilter = `resource.type="cloud_run_revision" AND resource.labels.service_name="${o.service}" AND resource.labels.location="${o.region}"`;
 const values = (pts) => pts.map((p) => p.value);
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -27,11 +25,13 @@ let i = 0;
 for (const r of runs) {
   i += 1;
   process.stderr.write(`\r${i}/${runs.length} ${r.run_id}`.padEnd(80));
+  const sqlFilter = sqlFilterOf(r, o.project, o['sql-instance']);
   const sqlCpu = await query(r, `metric.type="cloudsql.googleapis.com/database/cpu/utilization" AND ${sqlFilter}`, 'ALIGN_MEAN', null);
   const sqlConn = await query(r, `metric.type="cloudsql.googleapis.com/database/postgresql/num_backends" AND ${sqlFilter}`, 'ALIGN_MAX', 'REDUCE_SUM');
   const row = {
     run_id: r.run_id,
     phase: r.phase,
+    phase_asal: r.source_phase,
     block: r.block,
     deployment: r.deployment,
     workload: r.workload,

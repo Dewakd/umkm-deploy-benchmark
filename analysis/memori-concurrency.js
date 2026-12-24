@@ -1,20 +1,19 @@
 import { join } from 'node:path';
-import { options, fail, loadRuns, writeCsv, median, maxOf, accessToken, timeSeries, sortConditions, VMS } from './lib.js';
+import { options, DATA_OPTIONS, loadRuns, sqlFilterOf, writeCsv, median, maxOf, accessToken, timeSeries, sortConditions, VMS } from './lib.js';
 
 const MONITORING = (process.env.MONITORING_API_URL || 'https://monitoring.googleapis.com').replace(/\/$/, '');
 
 const o = options({
-  data: { type: 'string' },
+  ...DATA_OPTIONS,
   out: { type: 'string', default: 'analysis/output' },
   project: { type: 'string', default: process.env.GOOGLE_CLOUD_PROJECT || 'thesis-517217' },
-  'sql-instance': { type: 'string', default: 'umkm-db-202612160835' },
+  'sql-instance': { type: 'string', default: '' },
   service: { type: 'string', default: 'backend' },
   region: { type: 'string', default: 'asia-southeast1' },
   limit: { type: 'string', default: '0' },
 });
-if (!o.data) fail('--data wajib diisi: folder data hasil ekstrak arsip (berisi runs/)');
 
-let runs = (await loadRuns(o.data)).filter((r) => ['steady', 'dynamic-medium'].includes(r.phase) && r.result.status === 'VALID');
+let runs = (await loadRuns(o)).filter((r) => (o.final || ['steady', 'dynamic-medium'].includes(r.phase)) && r.result.status === 'VALID');
 const limit = Number(o.limit);
 if (limit > 0) {
   const pick = [];
@@ -22,7 +21,6 @@ if (limit > 0) {
   runs = pick;
 }
 const token = accessToken();
-const sqlFilter = `resource.type="cloudsql_database" AND resource.labels.database_id="${o.project}:${o['sql-instance']}"`;
 const runFilter = `resource.type="cloud_run_revision" AND resource.labels.service_name="${o.service}" AND resource.labels.location="${o.region}"`;
 const vals = (pts) => pts.map((p) => p.value).filter((v) => Number.isFinite(v));
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -87,10 +85,12 @@ let i = 0;
 for (const r of runs) {
   i += 1;
   process.stderr.write(`\r${i}/${runs.length} ${r.run_id}`.padEnd(80));
+  const sqlFilter = sqlFilterOf(r, o.project, o['sql-instance']);
   const sqlMem = await q(r, `metric.type="cloudsql.googleapis.com/database/memory/utilization" AND ${sqlFilter}`, 'ALIGN_MEAN', null);
   const row = {
     run_id: r.run_id,
     phase: r.phase,
+    phase_asal: r.source_phase,
     deployment: r.deployment,
     workload: r.workload,
     pattern: r.pattern,

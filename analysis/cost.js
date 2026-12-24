@@ -1,11 +1,11 @@
 import { join } from 'node:path';
 import {
-  options, fail, loadRuns, feasibility, writeCsv, median, minOf, maxOf, loadPricing, accessToken, timeSeries, shiftIso, sortConditions,
-  SPECS, DATABASE_SPEC, VMS, WORKLOADS, PHASES, D_RUN_S, HOURS_720, HOURS_PER_MONTH,
+  options, DATA_OPTIONS, loadRuns, feasibility, writeCsv, median, minOf, maxOf, loadPricing, accessToken, timeSeries, shiftIso, sortConditions,
+  SPECS, DATABASES, VMS, WORKLOADS, PHASES, D_RUN_S, HOURS_720, HOURS_PER_MONTH,
 } from './lib.js';
 
 const o = options({
-  data: { type: 'string' },
+  ...DATA_OPTIONS,
   pricing: { type: 'string', default: 'docs/pricing-snapshot-2026-12-17.json' },
   out: { type: 'string', default: 'analysis/output' },
   project: { type: 'string', default: process.env.GOOGLE_CLOUD_PROJECT || 'thesis-517217' },
@@ -14,10 +14,9 @@ const o = options({
   before: { type: 'string', default: '120' },
   after: { type: 'string', default: '180' },
 });
-if (!o.data) fail('--data wajib diisi: folder data hasil ekstrak arsip (berisi runs/)');
 
 const price = await loadPricing(o.pricing);
-const all = await loadRuns(o.data);
+const all = await loadRuns(o);
 const runs = all.filter((r) => PHASES.includes(r.phase) && r.result.status === 'VALID');
 const dRunH = D_RUN_S / 3600;
 const token = runs.some((r) => r.deployment === 'cloudrun') ? accessToken() : null;
@@ -40,6 +39,7 @@ for (const r of runs) {
   const row = {
     run_id: r.run_id,
     phase: r.phase,
+    phase_asal: r.source_phase,
     block: r.block,
     deployment: r.deployment,
     workload: r.workload,
@@ -146,17 +146,22 @@ const beRows = WORKLOADS.map((w) => {
   };
 });
 
-const sqlPerHour = DATABASE_SPEC.vcpu * price.sqlCpu.usd + DATABASE_SPEC.memory_gib * price.sqlRam.usd + (DATABASE_SPEC.storage_gib * price.sqlStorage.usd) / HOURS_PER_MONTH;
-const sqlRows = [{
-  komponen: 'Cloud SQL for PostgreSQL Enterprise db-custom-2-8192, 50 GiB SSD, zonal',
-  tarif_vcpu_per_jam_usd: price.sqlCpu.usd,
-  tarif_ram_per_gib_jam_usd: price.sqlRam.usd,
-  tarif_storage_per_gib_bulan_usd: price.sqlStorage.usd,
-  biaya_per_jam_usd: sqlPerHour,
-  biaya_per_run_10_menit_usd: sqlPerHour * dRunH,
-  biaya_720_jam_usd: sqlPerHour * HOURS_720,
-  biaya_720_jam_idr: sqlPerHour * HOURS_720 * price.kurs,
-}];
+const sqlRows = Object.entries(DATABASES).map(([kunci, d]) => {
+  const perHour = d.vcpu * price.sqlCpu.usd + d.memory_gib * price.sqlRam.usd + (d.storage_gib * price.sqlStorage.usd) / HOURS_PER_MONTH;
+  return {
+    konfigurasi: kunci,
+    komponen: `Cloud SQL for PostgreSQL Enterprise ${d.tier}, ${d.storage_gib} GiB SSD, zonal`,
+    vcpu: d.vcpu,
+    memori_gib: d.memory_gib,
+    tarif_vcpu_per_jam_usd: price.sqlCpu.usd,
+    tarif_ram_per_gib_jam_usd: price.sqlRam.usd,
+    tarif_storage_per_gib_bulan_usd: price.sqlStorage.usd,
+    biaya_per_jam_usd: perHour,
+    biaya_per_run_10_menit_usd: perHour * dRunH,
+    biaya_720_jam_usd: perHour * HOURS_720,
+    biaya_720_jam_idr: perHour * HOURS_720 * price.kurs,
+  };
+});
 
 const rateRows = Object.entries(price)
   .filter(([, v]) => v && typeof v === 'object' && v.sku)
