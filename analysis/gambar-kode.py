@@ -31,6 +31,10 @@ SPECS = {
     "l01-log-kalibrasi": ("arsip:kalibrasi.log", [(2, 10), (352, 356)]),
     "l02-log-steady": ("arsip:steady.log", [(2, 10), (1230, 1245)]),
     "l03-log-dinamis-medium": ("arsip:dynamic-medium.log", [(2, 10), (606, 613)]),
+    "l04-log-steady-ulang": ("arsip:steady-ulang.log", [(131, 140), (874, 885)]),
+    "l05-log-dinamis-ulang": ("arsip:dinamis-ulang.log", [(6, 15), (612, 619)]),
+    "l06-log-kalibrasi-ulang": ("arsip:kalibrasi-ulang.log", [(108, 117), (190, 193)]),
+    "l07-result-json": ("arsip:data/runs/steady-ulang-b1-cloudrun-heavy-steady-a1/result.json", [(1, 38)]),
 }
 
 STYLE = get_style_by_name("one-dark")
@@ -134,14 +138,14 @@ def render(name, path, ranges):
     vis = layout(rows, tokens, gutter)
     width_chars = max(max((c + len(t) for c, t, _, _ in segs), default=0) for _, segs in vis) + gutter + 1
     w = int(PAD * 2 + width_chars * CHAR_W)
-    w = max(w, int(TITLE.getlength(shown(path)) + 260 * SCALE))
+    label = f"{shown(path)}  ·  baris " + ", ".join(f"{s}" if s == e else f"{s}–{e}" for s, e in ranges)
+    w = max(w, int(TITLE.getlength(label) + 200 * SCALE))
     h = BAR + PAD + LINE_H * len(vis) + PAD
     win = Image.new("RGB", (w, h), BG)
     d = ImageDraw.Draw(win)
     for i, c in enumerate(DOTS):
         cx = PAD + i * 22 * SCALE + 6 * SCALE
         d.ellipse((cx - 6 * SCALE, BAR // 2 - 6 * SCALE, cx + 6 * SCALE, BAR // 2 + 6 * SCALE), fill=c)
-    label = f"{shown(path)}  ·  baris " + ", ".join(f"{s}" if s == e else f"{s}–{e}" for s, e in ranges)
     d.text((w / 2, BAR // 2), label, font=TITLE, fill="#9da5b4", anchor="mm")
     x0 = PAD + gutter * CHAR_W + CHAR_W
     for i, (num, segs) in enumerate(vis):
@@ -166,6 +170,6 @@ def render(name, path, ranges):
 for name, (path, ranges) in SPECS.items():
     if a.only and name not in a.only.split(","):
         continue
-    if path.startswith("arsip:") and not ARSIP:
+    if path.startswith("arsip:") and (not ARSIP or not source(path).exists()):
         continue
     render(name, path, ranges)

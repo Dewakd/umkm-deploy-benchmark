@@ -137,7 +137,7 @@ for wi, w in enumerate(LAYAK_W):
             beda = True
             ax.bar(x, v, width=bw, facecolor="white", edgecolor=COL[d], linewidth=1.2, hatch="////", zorder=3)
         ax.text(x, v + top * 0.015, num(v, 4), ha="center", va="bottom", fontsize=7 if len(LAYAK_W) > 2 else 7.5, color=TEXT)
-ax.set_xticks(range(len(LAYAK_W)), [f"{WNAME[w]} ({num(RPS[w])} RPS)" for w in LAYAK_W])
+ax.set_xticks(range(len(LAYAK_W)), [f"{WNAME[w]} ({RPS[w]} RPS)" for w in LAYAK_W])
 ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p: num(v, 2)))
 ax.set_ylabel("Biaya per run 10 menit (US$)")
 ax.set_ylim(0, top)
@@ -261,6 +261,36 @@ else:
     fig.tight_layout(h_pad=0.6, w_pad=1.2)
 save(fig, f"g05-timeline-dinamis-{DYN_W}.png")
 
+if FINAL:
+    dasar = RPS[DYN_W]
+    for p, nama, judul in [
+        ("rampup", "g05a-p95-menit-rampup.png", f"Target naik bertahap dari {dasar * 0.5:.0f} RPS sampai {dasar * 1.5:.0f} RPS"),
+        ("spike", "g05b-p95-menit-spike.png", f"Target {dasar * 0.75:.0f} RPS dengan lonjakan {dasar * 2} RPS pada menit ke-5 dan ke-6"),
+    ]:
+        fig, ax = plt.subplots(figsize=(W, 2.7))
+        tidy(ax, "y")
+        if p == "spike":
+            ax.axvspan(4.5, 6.5, color=TEXT2, alpha=0.1, linewidth=0)
+            ax.text(5.5, 7.4, f"lonjakan {dasar * 2} RPS", ha="center", va="bottom", fontsize=8, color=TEXT2)
+        for d in [DYN_VM, "cloudrun"]:
+            s = m[(m.deployment == d) & (m.pattern == p)].sort_values("menit")
+            ax.plot(s.menit, s.app_p95_ms, color=COL[d], linewidth=2, marker="o", markersize=4.5, markeredgecolor="white", markeredgewidth=1, zorder=3, label=NAME[d])
+        ax.axhline(800, color=REF, linewidth=1.2, linestyle=(0, (6, 4)), zorder=2)
+        ax.text(1, 880, "ambang 800 ms", color=TEXT2, fontsize=7.5, va="bottom")
+        ax.set_yscale("log")
+        ax.set_ylim(7, 25000)
+        ax.yaxis.set_major_locator(FixedLocator([10, 30, 100, 300, 1000, 3000, 10000]))
+        ax.yaxis.set_minor_locator(NullLocator())
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, q: num(v)))
+        ax.set_xticks(range(1, 11))
+        ax.set_xlim(0.7, 10.3)
+        ax.set_xlabel("Menit ke-")
+        ax.set_ylabel("p95 sisi server (ms, skala log)")
+        ax.set_title(judul, pad=6)
+        ax.legend(ncol=2, loc="upper left", bbox_to_anchor=(0, 0.99))
+        fig.tight_layout()
+        save(fig, nama)
+
 rs = res[res.phase == "steady"]
 fig, axes = plt.subplots(1, 2, figsize=(W, 3.1))
 bw = 0.19
@@ -284,7 +314,7 @@ fig.tight_layout(rect=(0, 0, 1, 0.9), w_pad=2)
 save(fig, "g06-sumber-daya-database.png")
 
 if FINAL:
-    bill = bill[bill.run_cloudrun > 0]
+    bill = bill[(bill.run_cloudrun > 0) & (bill.billing_vcpu_s > 0)]
 dh = runs[(runs.phase == ("dynamic" if not FINAL else "tidak ada")) & (runs.deployment == "cloudrun")]
 skip = set(dh.window_start.str[:13]) | set(dh.window_end.str[:13])
 bill = bill[((bill.billing_vcpu_s > 50) | (bill.monitoring_vcpu_s > 50)) & ~bill.jam_utc.isin(skip)].sort_values("jam_utc").reset_index(drop=True)
@@ -345,7 +375,7 @@ if fm.exists():
         ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p: num(v)))
         ax.set_xlim(0.6, 10.4 if not logy else 10.4)
     last = h[h.menit == 10].set_index("deployment")
-    nudge = {"vm-s": -3, "vm-m": 3, "vm-l": 0, "cloudrun": 0}
+    nudge = {"vm-s": -3, "vm-m": 1, "vm-l": -1, "cloudrun": 3} if FINAL else {"vm-s": -3, "vm-m": 3, "vm-l": 0, "cloudrun": 0}
     for d in DEPS:
         axes[0, 1].text(10.3, last.loc[d, "sql_koneksi"] + nudge[d], f" {num(last.loc[d, 'sql_koneksi'])}", va="center", fontsize=7.5, color=TEXT)
     for ax in axes[1]:
