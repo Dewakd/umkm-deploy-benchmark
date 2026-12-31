@@ -14,11 +14,13 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--data", required=True)
 ap.add_argument("--out", required=True)
 ap.add_argument("--final", action="store_true")
+ap.add_argument("--kurs", type=float, default=18448)
 a = ap.parse_args()
 D = Path(a.data)
 O = Path(a.out)
 O.mkdir(parents=True, exist_ok=True)
 FINAL = a.final
+KURS = a.kurs
 DYN = "dynamic" if FINAL else "dynamic-medium"
 DYN_W = "heavy" if FINAL else "medium"
 DYN_VM = "vm-l" if FINAL else "vm-s"
@@ -85,6 +87,10 @@ kel = pd.read_csv(D / "kelayakan.csv")
 cost = pd.read_csv(D / "biaya-per-kondisi.csv")
 crun = pd.read_csv(D / "biaya-per-run.csv")
 be = pd.read_csv(D / "titik-impas.csv")
+for df in (cost, crun, be):
+    kolom = [c for c in df.columns if c.endswith("_usd")]
+    df[kolom] = df[kolom] * KURS
+    df.rename(columns={c: c[:-4] + "_rp" for c in kolom}, inplace=True)
 LAYAK_W = [w for w in WL if FINAL or w != "heavy"]
 be = be[be.workload.isin(LAYAK_W)]
 RPS = pd.read_csv(D / "runs.csv").query("phase == 'steady'").groupby("workload").rps.first().astype(int).to_dict()
@@ -124,22 +130,22 @@ fig, ax = plt.subplots(figsize=(W, 2.9))
 tidy(ax, "y")
 bw = 0.19
 sc = cost[(cost.phase == "steady") & (cost.workload.isin(LAYAK_W))]
-top = sc.biaya_median_usd.max() * 1.18
+top = sc.biaya_median_rp.max() * 1.18
 beda = False
 for wi, w in enumerate(LAYAK_W):
     for di, d in enumerate(DEPS):
         c = sc[(sc.deployment == d) & (sc.workload == w)].iloc[0]
-        v = c.biaya_median_usd
+        v = c.biaya_median_rp
         x = wi + (di - 1.5) * (bw + 0.02)
         if c.status_kelayakan == "LAYAK":
             ax.bar(x, v, width=bw, color=COL[d], zorder=3)
         else:
             beda = True
             ax.bar(x, v, width=bw, facecolor="white", edgecolor=COL[d], linewidth=1.2, hatch="////", zorder=3)
-        ax.text(x, v + top * 0.015, num(v, 4), ha="center", va="bottom", fontsize=7 if len(LAYAK_W) > 2 else 7.5, color=TEXT)
+        ax.text(x, v + top * 0.015, num(v), ha="center", va="bottom", fontsize=7 if len(LAYAK_W) > 2 else 7.5, color=TEXT)
 ax.set_xticks(range(len(LAYAK_W)), [f"{WNAME[w]} ({RPS[w]} RPS)" for w in LAYAK_W])
-ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p: num(v, 2)))
-ax.set_ylabel("Biaya per run 10 menit (US$)")
+ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p: num(v)))
+ax.set_ylabel("Biaya per run 10 menit (Rp)")
 ax.set_ylim(0, top)
 hs = [Patch(color=COL[d], label=NAME[d]) for d in DEPS]
 if beda:
@@ -149,14 +155,14 @@ fig.tight_layout()
 save(fig, "g02-biaya-per-run.png")
 
 cr = crun[(crun.phase == "steady") & (crun.deployment == "cloudrun") & (crun.workload.isin(LAYAK_W))]
-comp = cr.groupby("workload")[["biaya_request_usd", "biaya_cpu_usd", "biaya_memori_usd", "biaya_usd"]].median()
-top = comp.biaya_usd.max() * 1.17
+comp = cr.groupby("workload")[["biaya_request_rp", "biaya_cpu_rp", "biaya_memori_rp", "biaya_rp"]].median()
+top = comp.biaya_rp.max() * 1.17
 fig, ax = plt.subplots(figsize=(W, 1.0 + 0.45 * len(LAYAK_W)))
 tidy(ax, "x")
-keys = [("biaya_request_usd", "request", "Request"), ("biaya_cpu_usd", "cpu", "CPU"), ("biaya_memori_usd", "mem", "Memori")]
+keys = [("biaya_request_rp", "request", "Request"), ("biaya_cpu_rp", "cpu", "CPU"), ("biaya_memori_rp", "mem", "Memori")]
 for yi, w in enumerate(LAYAK_W):
     left = 0
-    tot = comp.loc[w, "biaya_usd"]
+    tot = comp.loc[w, "biaya_rp"]
     for c, k, lab in keys:
         v = comp.loc[w, c]
         ax.barh(yi, max(v - top * 0.004, 0), left=left, height=0.5, color=COMP[k], zorder=3)
@@ -164,12 +170,12 @@ for yi, w in enumerate(LAYAK_W):
         if v > top * 0.047:
             ax.text(left + v / 2, yi, f"{num(share, 0)}%", ha="center", va="center", fontsize=8, color="#191919" if k != "cpu" else "white")
         left += v
-    ax.text(left + top * 0.011, yi, f"US${num(tot, 4)}", va="center", fontsize=8, color=TEXT)
+    ax.text(left + top * 0.011, yi, f"Rp{num(tot)}", va="center", fontsize=8, color=TEXT)
 ax.set_yticks(range(len(LAYAK_W)), [WNAME[w] for w in LAYAK_W])
 ax.set_ylim(len(LAYAK_W) - 0.4, -0.6)
 ax.set_xlim(0, top)
-ax.xaxis.set_major_formatter(FuncFormatter(lambda v, p: num(v, 2)))
-ax.set_xlabel("Biaya per run Cloud Run (US$, median 5 run)")
+ax.xaxis.set_major_formatter(FuncFormatter(lambda v, p: num(v)))
+ax.set_xlabel("Biaya per run Cloud Run (Rp, median 5 run)")
 ax.legend(handles=[Patch(color=COMP[k], label=lab) for _, k, lab in keys], ncol=3, loc="lower left", bbox_to_anchor=(0, 1.0))
 fig.tight_layout()
 save(fig, "g03-komposisi-biaya-cloudrun.png")
@@ -179,12 +185,12 @@ fig, axes = plt.subplots(len(kelompok), 1, figsize=(W, 3.2 if len(kelompok) == 1
 style = {"light": (0, (5, 3)), "medium": "solid", "heavy": "solid"}
 for ax, (v, g) in zip(axes[:, 0], kelompok):
     tidy(ax, "y")
-    vm = g.biaya_vm_720_jam_usd.iloc[0]
-    top = max(vm, (g.laju_cloudrun_median_per_jam_usd * 720).max()) * 1.12
+    vm = g.biaya_vm_720_jam_rp.iloc[0]
+    top = max(vm, (g.laju_cloudrun_median_per_jam_rp * 720).max()) * 1.12
     ax.plot([0, 720], [vm, vm], color=COL[v], linewidth=2, solid_capstyle="round", zorder=3)
-    teks = [[vm, f" {NAME[v]}\n US${num(vm, 2)}/720 jam"]]
+    teks = [[vm, f" {NAME[v]}\n Rp{num(vm)}/720 jam"]]
     for _, r in g.iterrows():
-        rate = r.laju_cloudrun_median_per_jam_usd
+        rate = r.laju_cloudrun_median_per_jam_rp
         ax.plot([0, 720], [0, rate * 720], color=COL["cloudrun"], linewidth=2, linestyle=style[r.workload], solid_capstyle="round", dash_capstyle="butt", zorder=3)
         h = r.titik_impas_jam
         if h <= 720:
@@ -193,7 +199,7 @@ for ax, (v, g) in zip(axes[:, 0], kelompok):
             if len(kelompok) > 1:
                 off, ha, va = (6, -5), "left", "top"
             ax.annotate(f"{num(h, 1)} jam", (h, vm), xytext=off, textcoords="offset points", ha=ha, va=va, fontsize=8, color=TEXT, bbox=dict(facecolor="white", edgecolor="none", pad=0.6) if len(kelompok) > 1 else None)
-        teks.append([rate * 720, f" Cloud Run {WNAME[r.workload]}\n US${num(rate, 4)}/jam"])
+        teks.append([rate * 720, f" Cloud Run {WNAME[r.workload]}\n Rp{num(rate)}/jam"])
     teks.sort(key=lambda t: t[0])
     jarak = top * (0.17 if len(kelompok) > 1 else 0)
     for i in range(1, len(teks)):
@@ -203,8 +209,8 @@ for ax, (v, g) in zip(axes[:, 0], kelompok):
     ax.set_xlim(0, 720)
     ax.set_ylim(0, top)
     ax.set_xticks([0, 120, 240, 360, 480, 600, 720])
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p: num(v)))
-    ax.set_ylabel("Biaya kumulatif (US$)")
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p: num(v / 1000)))
+    ax.set_ylabel("Biaya kumulatif (ribu Rp)")
     if len(kelompok) > 1:
         ax.set_title(f"{' dan '.join(WNAME[w] for w in g.workload)}: {NAME[v]} dan Cloud Run", pad=4)
 axes[-1, 0].set_xlabel("Jam aktif dalam rentang 720 jam")
@@ -391,7 +397,7 @@ pats = [("steady", "Steady"), ("rampup", "Ramp-up"), ("spike", "Spike")]
 fig, axes = plt.subplots(1, 2, figsize=(W, 2.8))
 for ax, df, col, lab, top, dec in [
     (axes[0], pm, "p95_ms", "p95 latency per run (ms, skala logaritmik)" if FINAL else "p95 latency per run (ms)", 60000 if FINAL else 34, 0),
-    (axes[1], cm, "biaya_usd", "Biaya per run (US$)", cm.biaya_usd.max() * 1.2 if FINAL else 0.075, 3),
+    (axes[1], cm, "biaya_rp", "Biaya per run (Rp)", cm.biaya_rp.max() * 1.2, 3),
 ]:
     tidy(ax, "y")
     log = FINAL and col == "p95_ms"
@@ -401,7 +407,7 @@ for ax, df, col, lab, top, dec in [
             x = [pi + (di - 0.5) * 0.4 + (j - 2) * 0.045 for j in range(len(v))]
             ax.scatter(x, v, s=26, color=COL[d], edgecolor="white", linewidth=1, zorder=3)
             med = float(pd.Series(v).median())
-            ax.text(pi + (di - 0.5) * 0.4, v.max() * 1.3 if log else v.max() + top * 0.035, num(med, 1 if dec == 0 else 4), ha="center", va="bottom", fontsize=7.5, color=TEXT)
+            ax.text(pi + (di - 0.5) * 0.4, v.max() * 1.3 if log else v.max() + top * 0.035, num(med, 1 if dec == 0 else 0), ha="center", va="bottom", fontsize=7.5, color=TEXT)
     ax.set_xticks(range(3), [n for _, n in pats])
     ax.set_xlim(-0.6, 2.6)
     if log:
@@ -413,7 +419,7 @@ for ax, df, col, lab, top, dec in [
     else:
         ax.set_ylim(0, top)
     ax.set_title(lab, pad=4)
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p, dec=dec: num(v, 0 if dec == 0 else 2)))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, p: num(v)))
 fig.legend(handles=[Line2D([], [], linestyle="none", marker="o", markersize=6, color=COL[d], markeredgecolor="white", label=NAME[d]) for d in [DYN_VM, "cloudrun"]] + [Line2D([], [], linestyle="none", label="angka = median 5 run")], ncol=3, loc="upper left", bbox_to_anchor=(0.01, 1.0))
 fig.tight_layout(rect=(0, 0, 1, 0.9), w_pad=2)
 save(fig, f"g09-pola-trafik-{DYN_W}.png")
